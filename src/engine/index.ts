@@ -8,7 +8,7 @@ const PRIORITY_ORDER: Priority[] = ['act', 'pending', 'fyi'];
 
 export function buildHandover(request: HandoverRequest, reading: ProseReading): Handover {
   const { hotel, morningDate } = request;
-  const { entries, excludedLater, notShown, warnings } = normalize(request, reading);
+  const { entries, considered, excludedLater, notShown, warnings } = normalize(request, reading);
 
   const rendered: (HandoverItem & { rank: number })[] = [];
   const routine: string[] = [];
@@ -32,7 +32,7 @@ export function buildHandover(request: HandoverRequest, reading: ProseReading): 
     shift: { start: localIso(shiftEnd(morningDate, hotel.timezone) - 8 * 3_600_000, hotel.timezone), end: localIso(shiftEnd(morningDate, hotel.timezone), hotel.timezone) },
     items, sources,
     warnings: [...feedWarnings(request, entries.map((e) => e.morning), excludedLater), ...warnings],
-    coverage: { considered: entries.length + reading.ignored.length, excludedLater, notShown },
+    coverage: { considered, excludedLater, notShown },
   };
 }
 

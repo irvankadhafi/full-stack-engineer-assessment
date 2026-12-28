@@ -1,4 +1,4 @@
-import type { EntryStatus, HandoverRequest, ProseReading, Source, Topic } from '../types.js';
+import { UNVERIFIED_FLAG, type EntryStatus, type HandoverRequest, type ProseReading, type Source, type Topic } from '../types.js';
 import { localIso, morningOf, shiftEnd } from './time.js';
 import { topicOfEvent } from './topics.js';
 
@@ -29,6 +29,7 @@ export interface Entry {
 
 export interface Normalized {
   entries: Entry[];
+  considered: number;
   excludedLater: number;
   notShown: { ref: string; reason: string }[];
   warnings: string[];
@@ -110,8 +111,11 @@ export function normalize(request: HandoverRequest, reading: ProseReading): Norm
       room: null, rooms: entry.rooms, guest: entry.guest,
       status: hostile ? 'open' : entry.status,
       says: entry.english, translated: entry.translated, hostile,
-      flags: entry.morning === null ? ['The log has no readable date; the night is unknown.'] : [],
-      hints: entry.flags,
+      flags: [
+        ...(entry.morning === null ? ['The log has no readable date; the night is unknown.'] : []),
+        ...entry.flags.filter((flag) => flag === UNVERIFIED_FLAG),
+      ],
+      hints: entry.flags.filter((flag) => flag !== UNVERIFIED_FLAG),
       source: {
         text: entry.blockText, kind: 'prose', at: null, morning: entry.morning,
         room: entry.rooms.length > 0 ? entry.rooms.join(', ') : null, guest: entry.guest, status: null,
@@ -120,10 +124,14 @@ export function normalize(request: HandoverRequest, reading: ProseReading): Norm
     });
   }
 
+  const ignored = reading.ignored.filter(({ morning }) => morning === null || morning <= morningDate);
+  excludedLater += reading.ignored.length - ignored.length;
+
   // Array.prototype.sort is stable, so entries of one log keep the order they were written in.
   entries.sort((a, b) => a.sortAt - b.sortAt);
   return {
     entries, excludedLater, warnings: [...warnings, ...reading.warnings],
-    notShown: reading.ignored.map(({ ref, reason }) => ({ ref, reason })),
+    considered: entries.length + ignored.length,
+    notShown: ignored.map(({ ref, reason }) => ({ ref, reason })),
   };
 }

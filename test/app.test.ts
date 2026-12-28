@@ -317,6 +317,7 @@ test('structured logs carry the debugging fields but no guest names or source te
           state: 'new_tonight',
           refs: ['e1'],
           title: 'Leak in 112',
+          detail: '',
           action: null,
           flags: ['needs confirmation'],
         },
