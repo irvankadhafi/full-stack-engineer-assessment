@@ -43,6 +43,7 @@ textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 0.85rem
 button { cursor: pointer; background: var(--surface); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
+#request-id { color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
 #status { min-height: 1.4em; color: var(--muted); }
 #counts { display: flex; gap: 1.25rem; list-style: none; padding: 0; font-weight: 600; flex-wrap: wrap; }
 

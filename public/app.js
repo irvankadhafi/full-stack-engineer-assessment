@@ -86,6 +86,7 @@ function render(h) {
 
   $('hotel-name').textContent = h.hotel.name;
   $('shift').textContent = 'Shift ' + fmtAt(h.shift.start) + ' → ' + fmtAt(h.shift.end) + ' (hotel time)';
+  $('request-id').textContent = 'Request: ' + h.requestId;
 
   const counts = $('counts');
   counts.replaceChildren();
@@ -200,6 +201,7 @@ async function boot() {
   retry = boot;
   $('error').hidden = true;
   setStatus('Loading sample data…');
+  $('pick').querySelector('button').disabled = true; // nothing to generate from yet
   let sample;
   try {
     const res = await fetch('/sample');
@@ -212,10 +214,11 @@ async function boot() {
   }
   if (mySeq !== seq) return; // the user already submitted their own feed
   feed = { hotel: sample.hotel, events: sample.events, proseText: sample.proseText };
+  setBusy(false);
   setStatus('');
   const list = $('mornings');
   for (const m of sample.mornings) list.append(el('option', m));
-  $('morning').value = sample.mornings[sample.mornings.length - 1] || '';
+  if (!$('morning').value) $('morning').value = sample.mornings[sample.mornings.length - 1] || ''; // keep a date picked while loading
   if ($('morning').value) generate({ ...feed, morningDate: $('morning').value });
 }
 
@@ -271,9 +274,15 @@ $('retry').addEventListener('click', () => {
   if (retry) retry();
 });
 
-// Open disclosures so printouts include sources and not-shown entries.
+// Print the evidence too, then put the page back as it was.
+let openedForPrint = [];
 window.addEventListener('beforeprint', () => {
-  for (const d of document.querySelectorAll('details')) d.open = true;
+  openedForPrint = [...document.querySelectorAll('#result details:not([open])')];
+  for (const d of openedForPrint) d.open = true;
+});
+window.addEventListener('afterprint', () => {
+  for (const d of openedForPrint) d.open = false;
+  openedForPrint = [];
 });
 
 boot();
