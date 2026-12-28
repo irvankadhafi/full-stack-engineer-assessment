@@ -301,6 +301,7 @@ test('GET /healthz, /sample and static files respond with expected shapes and he
   const js = await app.inject({ method: 'GET', url: '/app.js' });
   assert.equal(js.statusCode, 200);
   assert.match(String(js.headers['content-type']), /javascript/);
+  assert.equal(js.headers['cache-control'], 'no-cache');
   const css = await app.inject({ method: 'GET', url: '/style.css' });
   assert.equal(css.statusCode, 200);
   assert.match(String(css.headers['content-type']), /^text\/css/);

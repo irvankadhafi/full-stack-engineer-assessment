@@ -104,6 +104,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const content = await readFile(new URL(`../public/${entry.file}`, import.meta.url));
       return reply
         .header('Content-Type', entry.contentType)
+        // Without this a CDN keeps the old script for hours after a deploy.
+        .header('Cache-Control', 'no-cache')
         .send(content);
     });
   }
