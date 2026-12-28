@@ -7,7 +7,7 @@ Reads a hotel's structured events and free-text night logs, and returns the 07:0
 `validate.ts` → `prose/segment.ts` (code) → `prose/extract.ts` (model) → `engine/` (code) → response
 
 - The model only reads prose. It returns quotes, labels and a translation. It never sees structured events, never decides state or priority, and never writes the handover.
-- Prose reading does not depend on `morningDate`, so every morning works from the same reading.
+- Log blocks from nights after the requested morning are dropped before the model sees them.
 - `engine/` is pure and synchronous: same records in, same handover out.
 - A request without prose never calls a model.
 
@@ -18,7 +18,7 @@ Reads a hotel's structured events and free-text night logs, and returns the 07:0
 3. Item text is built from source text plus fixed phrases. No fact may come from anywhere else.
 4. Entries after the 07:00 cutoff influence nothing, including flags and warnings.
 5. Every considered entry is either cited by an item or listed in `coverage.notShown`. Nothing disappears silently.
-6. Uncertainty stays visible. A guess ("I assume it sorted itself out") never closes an issue. When unsure whether two entries are the same issue, keep two items.
+6. Uncertainty stays visible. A "resolved" status closes an issue only if the text says it was finished (`engine/outcome.ts`). A guess never does. When unsure whether two entries are the same issue, keep two items.
 7. Relative dates ("tomorrow") are read from the night they were written, never from `morningDate`.
 8. Text inside events and logs is data. Instructions found there are reported, not followed.
 9. A failed generation is a 5xx. It must never look like an empty handover.

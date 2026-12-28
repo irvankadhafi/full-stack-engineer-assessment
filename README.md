@@ -36,7 +36,7 @@ curl -sS -X POST http://localhost:3000/handover -H 'content-type: application/js
 | Status | Meaning |
 |---|---|
 | 200 | A handover. Read `warnings` too: an empty feed gives a 200 with a warning, never an all-clear. |
-| 4xx | The request is invalid. `error.issues` lists each problem and its path. |
+| 4xx | The request is invalid. `error.issues` lists each invalid field and its path. |
 | 502 | The handover could not be generated, for example because the model failed. There are no `items`. |
 
 Besides the required fields, each item has `title`, `action` and `flags`, and the response has `shift`, `coverage` (entries left out, and why) and `requestId`.
@@ -52,7 +52,8 @@ Logs are JSON lines. Take `requestId` from the response or the browser view and 
 | Path | Role |
 |---|---|
 | `src/prose/` | Splits the log into dated blocks, has the model label them, verifies every label |
-| `src/engine/` | Links entries into threads, decides state and priority, writes the text. No model, no I/O |
+| `src/engine/` | Links entries into threads, decides what is closed, sets state and priority, writes the text. No model, no I/O |
 | `src/app.ts`, `src/validate.ts` | HTTP, validation, logging |
 | `public/` | Browser view, plain HTML and JavaScript |
 | `test/acceptance.test.ts` | Expected handovers for 28, 29 and 30 May, plus unseen feeds |
+| `test/closing.test.ts` | Which later entries may close an issue, and which may not |
