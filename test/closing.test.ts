@@ -31,6 +31,8 @@ for (const [problem, update, extra = {}] of [
   ['Safe jammed.', 'Safe opened for inspection, but the passport is still trapped inside.'],
   ['Wifi down.', 'Wifi stayed stable during a test, then dropped again when the guest tried it.'],
   ['Deposit unpaid.', 'Deposit marked collected; refund is waiting for manager approval.', { type: 'deposit_issue' }],
+  ['Lift B stopped at level 3.', 'Lift B is back in service for one trip, then stopped at level 3.', { room: null }],
+  ['Noise from the bar.', 'Noise was quiet for ten minutes, then became loud again after security left.', { type: 'complaint' }],
   ['Aircon broken.', 'Aircon might be fixed.'],
   ['Safe jammed.', 'Tried master key, safe jammed, no luck.'],
   ['Aircon broken.', 'Aircon checked by vendor, compressor dead, part on order.'],
