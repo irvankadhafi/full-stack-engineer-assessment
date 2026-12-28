@@ -78,7 +78,7 @@ function flagsFor(thread: Thread, evidence: readonly Entry[]): string[] {
   if (thread.open && entries.some((e) => /\bno (?:manager )?(?:approval|photos?|evidence)\b|\bcould ?n[o']t (?:be )?verif|\bunverified\b/i.test(e.says))) {
     flags.push('Not verified or approved in the log.');
   }
-  if (thread.open && thread.waiting.length > 0 && thread.waiting.length < new Set(entries.flatMap((e) => e.targets.map(roomKey))).size) flags.push(`No entry closes room ${thread.waiting.join(', ')}.`);
+  if (thread.open && thread.waiting.length > 0 && thread.waiting.length < new Set(entries.flatMap((e) => e.targets.map(roomKey))).size) flags.push(`Only part of this is recorded as finished; no entry closes room ${thread.waiting.join(', ')}.`);
   if (topic === 'occupancy' && evidence.length > 0) flags.push('Entries disagree about whether the room is occupied.');
   return [...new Set(flags)];
 }
@@ -100,7 +100,9 @@ function whereOf(thread: Thread): string {
 export function renderThread(thread: Thread, state: State, all: readonly Entry[], morning: string, timezone: string): HandoverItem & { rank: number } {
   const { entries } = thread;
   const topic = entries[0]!.topic;
-  const last = entries.at(-1)!;
+  // After a partial fix, quote the newest entry about the rooms that are still open, not the fix.
+  const last = (thread.open && thread.waiting.length > 0
+    ? entries.findLast((e) => e.status !== 'resolved' || e.rooms.length === 0 || sharesRoom(e.rooms, thread.waiting)) : undefined) ?? entries.at(-1)!;
   const timing = timingOf(thread, all, morning, timezone);
   if (topic === 'occupancy' && thread.open) {
     const guest = entries.find((e) => e.guest !== null)?.guest ?? null;

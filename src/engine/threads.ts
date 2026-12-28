@@ -87,7 +87,7 @@ function linkTo(thread: Thread, entry: Entry): Link {
 
   if (any('rooms')) return !BROAD.has(topic) || any('words') || isVague(entry) ? 'yes' : 'no';
   if (clash('rooms')) return 'no';
-  if (topic === 'immigration' && entry.rooms.length === 0 && ALL.test(entry.says)) return 'yes';
+  if (topic === 'immigration' && entry.rooms.length === 0 && /\b(?:all|every|everything|both|none pending|backlog)\b/i.test(entry.says)) return 'yes';
   // One side names no room. A filed room is strong identity, so only the guest's name can bridge it.
   if (entry.room !== null || thread.entries.some((e) => e.room !== null)) {
     return entry.guest !== null && thread.entries.some((e) => e.guest !== null && sameGuest(e.guest, entry.guest)) ? 'guest' : 'no';
@@ -95,7 +95,11 @@ function linkTo(thread: Thread, entry: Entry): Link {
   return any('words') || any('which') || any('places') ? 'yes' : 'no';
 }
 
-const ALL = /\b(?:all|every|everything|both|none pending|backlog (?:is )?cleared)\b/i;
+const ALL = /\b(?:all|every|everything|none pending|backlog (?:is )?cleared)\b/i;
+
+function coversAll(entry: Entry, waiting: number): boolean {
+  return ALL.test(entry.says) || (waiting === 2 && /\bboth\b/i.test(entry.says));
+}
 
 /** "Fixed.", "Vendor came, all good now": a result that does not say of what. */
 function isVague(entry: Entry): boolean {
@@ -128,7 +132,7 @@ function apply(thread: Thread, entry: Entry): void {
     return;
   }
   const done = new Set(entry.rooms.map(roomKey));
-  if (thread.waiting.length > 1 && done.size === 0 && !ALL.test(entry.says)) {
+  if (thread.waiting.length > 1 && done.size === 0 && !coversAll(entry, thread.waiting.length)) {
     thread.doubts.push('An entry says this is finished, but not for which rooms.');
     return;
   }

@@ -151,6 +151,16 @@ const isDateLine = (line: string) => {
   return rest.replace(HEADING_WORDS, '') === '';
 };
 
+const LEADING_TIME = /^\W*(?:at |around |jam |pukul )?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\b/i;
+
+/** The note opens with a clock time between 07:01 and 14:59. */
+function isAfterHandover(block: string): boolean {
+  const [, hour, minute, half] = LEADING_TIME.exec(block) ?? [];
+  if (!hour || (!minute && !half) || Number(hour) > 23 || Number(minute ?? 0) > 59) return false;
+  const time = ((Number(hour) % (half ? 12 : 24)) + (half?.toLowerCase() === 'pm' ? 12 : 0)) * 60 + Number(minute ?? 0);
+  return time > 7 * 60 && time < 15 * 60;
+}
+
 export function segmentProse(text: string, morningDate: string): { blocks: ProseBlock[]; warnings: string[] } {
   const found: { morning: string | null; start: number; end: number }[] = [];
   const warnings: string[] = [];
@@ -220,11 +230,13 @@ export function segmentProse(text: string, morningDate: string): { blocks: Prose
   found.sort((a, b) => a.start - b.start);
 
   const counts = new Map<string, number>();
-  const blocks = found.map(({ morning, start, end }) => {
-    const night = morning ?? 'undated';
-    const n = (counts.get(night) ?? 0) + 1;
-    counts.set(night, n);
-    return { ref: `log-${night}-${String(n).padStart(2, '0')}`, morning, text: text.slice(start, end) };
+  const blocks = found.map(({ morning: night, start, end }) => {
+    // "08:15 ..." under last night's heading was written after the 07:00 handover, so it belongs to the next one.
+    const morning = night && isAfterHandover(text.slice(start, end)) ? toIso(Date.parse(night) + DAY_MS) : night;
+    const label = morning ?? 'undated';
+    const n = (counts.get(label) ?? 0) + 1;
+    counts.set(label, n);
+    return { ref: `log-${label}-${String(n).padStart(2, '0')}`, morning, text: text.slice(start, end) };
   });
   const undated = blocks.filter((block) => block.morning === null).map((block) => block.ref);
   if (undated.length > 0) warnings.push(`No night could be read for these log entries: ${undated.join(', ')}. Check which shift they belong to.`);

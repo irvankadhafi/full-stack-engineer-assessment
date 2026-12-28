@@ -124,13 +124,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       stage = 'segment';
       const segmented = segmentProse(body.proseText, body.morningDate);
 
-      if (segmented.blocks.length > MAX_BLOCKS) {
-        throw new BadRequestError('Invalid request body', [{ path: 'proseText', message: `must not contain more than ${MAX_BLOCKS} entries` }]);
-      }
-
       stage = 'extract';
       // A later night must not reach the model, let alone fail this morning's handover.
       const blocks = segmented.blocks.filter((block) => block.morning === null || block.morning <= body!.morningDate);
+      if (blocks.length > MAX_BLOCKS) {
+        throw new BadRequestError('Invalid request body', [{ path: 'proseText', message: `must not contain more than ${MAX_BLOCKS} entries` }]);
+      }
       const reading: ProseReading = blocks.length === 0
         ? { entries: [], ignored: [], warnings: [] }
         : await deps.readProse(blocks, request.log as Log);

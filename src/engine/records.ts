@@ -1,8 +1,8 @@
 import { UNVERIFIED_FLAG, type EntryStatus, type Handover, type HandoverRequest, type ProseReading, type Source, type Topic } from '../types.js';
-import { isGuess, statesDone, statesHazard, statesProblem } from './outcome.js';
+import { hasNegation, isGuess, statesDone, statesHazard, statesProblem } from './outcome.js';
 import { roomKey, roomLists } from './rooms.js';
 import { localIso, morningOf, shiftEnd } from './time.js';
-import { topicOfEvent } from './topics.js';
+import { supportsTopic, topicInText, topicOfEvent } from './topics.js';
 
 /** One entry from either format, reduced to what reconciliation needs. */
 export interface Entry {
@@ -131,11 +131,13 @@ export function normalize(request: HandoverRequest, reading: ProseReading): Norm
     if (entry.morning !== null && entry.morning > morningDate) { excludedLater += 1; continue; }
     const morning = entry.morning ?? morningDate;
     const hostile = TOOL_INSTRUCTION.test(entry.english) || TOOL_INSTRUCTION.test(entry.quote);
-    const topic = hostile ? 'guest_message' : entry.topic;
+    const topic = hostile ? 'guest_message' : entry.topic !== 'other' && supportsTopic(entry.topic, entry.english) ? entry.topic : topicInText(entry.english) ?? 'other';
     const lists = roomLists(entry.english, known);
-    // A note about one room often mentions another ("guest still in 115"); it is about the first, or the first list.
+    // A note about one room often mentions another ; it is about the first, or the first list.
     const rooms = topic === 'immigration' ? entry.rooms : lists[0] ?? entry.rooms.slice(0, 1);
-    const lying = (entry.status === 'resolved' && statesProblem(entry.english, topic)) || (entry.status === 'info' && (ISSUES.has(topic) || statesHazard(entry.english)) && !statesDone(entry.english, topic));
+    // A translation can turn "not repaired" into "repaired", so it may not close anything the original negates.
+    const uncertain = entry.translated && entry.status === 'resolved' && hasNegation(entry.quote);
+    const lying = (entry.status === 'resolved' && statesProblem(entry.english, topic)) || (entry.status === 'info' && (ISSUES.has(topic) || statesHazard(entry.english) || statesProblem(entry.english, topic)) && !statesDone(entry.english, topic));
     const ref = unique(entry.ref);
     seen.set(ref, entry.quote);
     entries.push({
@@ -146,11 +148,12 @@ export function normalize(request: HandoverRequest, reading: ProseReading): Norm
       undated: entry.morning === null,
       isolated: entry.morning === null || entry.flags.includes(UNVERIFIED_FLAG),
       // A guest's note is always for a person to read, however the model labelled it.
-      status: topic === 'guest_message' || lying ? 'open' : entry.status,
+      status: topic === 'guest_message' || lying || uncertain ? 'open' : entry.status,
       says: entry.english, translated: entry.translated, hostile,
       flags: [
         ...(entry.morning === null ? ['The log has no readable date; the night is unknown.'] : []),
         ...entry.flags.filter((flag) => flag === UNVERIFIED_FLAG),
+        ...(uncertain && !lying ? ['The original contains a negation. Check it before treating this as finished.'] : []),
         ...(lying ? ['The log reader saw nothing to do here, but the entry describes an open issue.'] : []),
       ],
       hints: entry.flags.filter((flag) => flag !== UNVERIFIED_FLAG).map((flag) => `Noted while reading the log: ${flag}`),

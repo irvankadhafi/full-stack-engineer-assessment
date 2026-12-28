@@ -40,7 +40,8 @@ test('a block can hold several issues, and greetings are ignored with a reason',
     ] },
   ] });
   const reading = await read([block('Hi all!'), mixed], silent);
-  assert.deepEqual(reading.ignored, [{ ref: 'log-2026-05-28-01', morning: '2026-05-28', text: 'Hi all!', reason: 'Read as small talk.' }]);
+  assert.deepEqual(reading.ignored, [{ ref: 'log-2026-05-28-01', morning: '2026-05-28', text: 'Hi all!', reason: 'Read as small talk.' },
+    { ref: 'log-2026-05-28-02', morning: '2026-05-28', text: 'That is all.', reason: 'Read as small talk.' }]);
   assert.deepEqual(reading.entries.map((e) => [e.ref, e.quote]), [
     ['log-2026-05-28-02.1', 'Coffee machine is\nbroken.'], ['log-2026-05-28-02.2', 'Printer too.'],
   ]);
@@ -135,13 +136,13 @@ test('successful readings are cached and shared, failures and unverified reading
   assert.equal(bad.calls.length, 4);
 });
 
-test('the cache keeps at most 200 readings', async () => {
+test('the cache keeps at most 50 readings', async () => {
   const { read, calls } = fake({ blocks: [{ id: 'b1', ignored: 'greeting', entries: [] }] });
-  for (let i = 0; i <= 200; i++) await read([block('Hi' + '!'.repeat(i))], silent);
-  await read([block('Hi' + '!'.repeat(200))], silent);
-  assert.equal(calls.length, 201);
+  for (let i = 0; i <= 50; i++) await read([block('Hi' + '!'.repeat(i))], silent);
+  await read([block('Hi' + '!'.repeat(50))], silent);
+  assert.equal(calls.length, 51);
   await read([block('Hi')], silent);
-  assert.equal(calls.length, 202);
+  assert.equal(calls.length, 52);
 });
 
 test('an unusable reply is a generation failure after one retry', async () => {
@@ -284,4 +285,17 @@ test('a very long entry is read, not turned into a server error', async () => {
   const long = block('The boiler in the basement is broken. '.repeat(1_200).trim());
   const { read } = fake(answer(entry({ quote: long.text, topic: 'equipment', rooms: [], english: long.text })));
   assert.equal((await read([long], silent)).entries[0]?.quote, long.text);
+});
+
+for (const text of ['Gas in lobby!', 'Room 84: guest threatened staff.', 'Room 9 is flooded']) test(`the reader cannot drop "${text}"`, async () => {
+  const skipped = await fake({ blocks: [{ id: 'b1', ignored: 'greeting', entries: [] }] }).read([block(text)], silent);
+  assert.deepEqual(skipped.entries.map((e) => [e.quote, e.flags]), [[text, [UNVERIFIED_FLAG]]]);
+  const partly = await fake(answer(entry({ quote: 'Quiet night.', topic: 'other', rooms: [], status: 'info', english: 'Quiet night.' }))).read([block(`Quiet night. ${text}`)], silent);
+  assert.ok(partly.entries.some((e) => e.quote === text && e.flags.includes(UNVERIFIED_FLAG)));
+});
+
+test('an invalid call limit stops model calls instead of lifting the limit', async () => {
+  for (const limit of ['abc', '-1', '0.5', 'Infinity']) {
+    await assert.rejects(createLlmClient({ LLM_BASE_URL: 'http://127.0.0.1:1/v1', LLM_API_KEY: 'k', LLM_MODEL: 'm', LLM_MAX_CALLS_PER_HOUR: limit })(chat), failsWith('llm_not_configured'));
+  }
 });

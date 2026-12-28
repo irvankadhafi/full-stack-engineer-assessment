@@ -122,6 +122,16 @@ test('segment warnings are merged into the response warnings', async () => {
   await app.close();
 });
 
+test('log entries from later nights neither reach the reader nor count against the limit', async () => {
+  const seen: string[] = [];
+  const app = makeApp({ readProse: async (blocks) => { seen.push(...blocks.map((b) => b.text)); return { entries: [], ignored: [], warnings: [] }; } });
+  const later = Array.from({ length: 201 }, (_, i) => `- later ${i}`).join('\n');
+  const res = await post(app, { ...baseRequest(), proseText: `## Night of 29 May 2026\n- tonight\n\n## Night of 30 May 2026\n${later}` });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(seen, ['tonight']);
+  await app.close();
+});
+
 test('malformed JSON is rejected as 4xx with the error shape', async () => {
   const app = makeApp();
   const res = await post(app, '{"hotel":');

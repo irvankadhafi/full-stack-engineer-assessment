@@ -5,19 +5,33 @@ const PATTERNS: [Topic, RegExp][] = [
   ['immigration', /\bimmigration\b.{0,60}\b(?:scan|submi|report|regist|passport)|passports?\b.{0,40}\b(?:scan|submi|report)|\b(?:re-?)?(?:scan|submi)\w*.{0,40}\bpassports?\b/i],
   ['no_show', /(?<!\b(?:vendor|technician|plumber|contractor|staff|engineer) )\bno[- ]?show\b/i],
   ['damage', /\bdamaged?\b|\bcracked\b|\bvandal/i],
-  ['occupancy', /\bbed\b.{0,30}\bnot (?:been )?slept\b|\bappears? (?:empty|vacant|unoccupied)\b|\bskipper\b/i],
+  ['occupancy', /\bbed\b.{0,30}\bnot (?:been )?slept\b|\bappears? (?:empty|vacant|unoccupied)\b|\bskipper\b|\bno luggage\b|\b(?:nobody|no one) (?:has )?been in\b/i],
   ['deposit', /\bdeposit\b/i],
   ['aircon', /\bair[- ]?con\w*|\ba\/c\b|\bhvac\b|\bcompressor\b/i],
   ['leak', /\bleak\w*|\bflood\w*|\bburst pipe\b|\bdripping\b/i],
   ['safe', /(?<!\b(?:feel|feels|felt|is|are|was|not) )\bsafe\b.{0,60}\b(?:open|lock|code|jam|stuck|password|pin|fix|repair)|\b(?:open|locked|jammed|stuck)\b.{0,40}\bsafe\b/i],
   ['wifi', /\bwi-?fi\b|\binternet\b/i],
   ['parcel', /\bparcel\b|\bpackage (?:for|at)\b/i],
-  ['keycard', /\bkey ?cards?\b/i],
-  ['noise', /\bnois[ey]\w*/i],
+  ['keycard', /\bkey ?cards?\b|\broom keys?\b/i],
+  ['noise', /\bnois[ey]\w*|\bloud\b/i],
   ['medical', /\bunwell\b|\bambulance\b|\bmedic\w*|\binjur\w*|\bcollapsed\b|\bhospital\b|\bfainted\b/i],
-  ['equipment', /\bmachine\b|\balarm\b|\bdetector\b|\bheater\b|\blift\b|\belevator\b|\btv\b|\btelevision\b|\bfridge\b|\bboiler\b|\bprinter\b|\bworking\b|\bbroken\b/i],
+  ['equipment', /\bmachine\b|\balarm\b|\bdetector\b|\bheater\b|\blift\b|\belevator\b|\btv\b|\btelevision\b|\bfridge\b|\bboiler\b|\bprinter\b|\bhot water\b|\bshower\b|\btoilet\b|\bworking\b|\bbroken\b/i],
   ['service', /\bbreakfast\b|\bkitchen\b|\bhousekeeping\b|\bangry\b|\bcomplain\w*/i],
 ];
+
+/** Topics the log reader may assign that have no pattern of their own above. */
+const SUPPORT: Partial<Record<Topic, RegExp>> = {
+  booking_identity: /\bbooking\b|\breservation\b|\bname\b|\bota\b/i,
+  checkout_request: /\bcheck(?:s|ing|ed)?[- ]?out\b|\bleav(?:e|es|ing)\b|\binvoice\b|\brefund/i,
+  check_in: /\bcheck(?:s|ing|ed)?[- ]?in\b|\barriv/i,
+  walk_in: /\bwalk[- ]?in\b/i,
+};
+
+/** A topic picks the action the manager reads, so the text has to mention it. */
+export function supportsTopic(topic: Topic, text: string): boolean {
+  if (topic === 'other' || topic === 'guest_message') return true;
+  return (SUPPORT[topic] ?? PATTERNS.find(([name]) => name === topic)![1]).test(text);
+}
 
 const BY_TYPE: Record<string, Topic> = {
   check_in_issue: 'booking_identity',

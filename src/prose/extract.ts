@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { GenerationError, TOPICS, UNVERIFIED_FLAG, type Log, type ProseBlock, type ProseEntry, type ProseReading } from '../types.js';
+import { hasNegation, statesHazard, statesProblem } from '../engine/outcome.js';
 import { topicInText } from '../engine/topics.js';
 import type { Complete } from './llm.js';
 
@@ -63,7 +64,7 @@ type Reply = z.infer<typeof replySchema>;
 type Draft = Omit<ProseEntry, 'ref' | 'blockRef' | 'morning' | 'blockText'>;
 /** `code` is safe to log; `detail` may contain source text and only goes back to the model. */
 interface Problem { code: string; detail: string }
-interface Verdict { drafts: Draft[]; ignored: string | null; problems: Problem[] }
+interface Verdict { drafts: Draft[]; ignored: string | null; leftOut?: string[]; problems: Problem[] }
 
 /** Finds `phrase` whatever its line breaks, and returns the exact source text. */
 function locate(text: string, phrase: string, wholeWord: boolean): string | null {
@@ -131,7 +132,6 @@ function unsupported(english: string, block: string): string[] {
   return [...new Set([...numbers, ...currencies])];
 }
 
-const NEGATION = /[没沒不未无無别別]|ไม่|\b(?:tidak|tak|belum|bukan|jangan|không|chưa|not|no|never|cannot|without|unable)\b|n['’]t\b/iu;
 const ENGLISH_NEGATION = /\b(?:not|no|none|never|cannot|without|unable|nobody|nothing|neither|nor|fail\w*|refus\w*|un\w{4,}|dis\w{4,}|in(?:valid|complete|correct)\w*)\b|n['’]t\b/i;
 const ENGLISH = /\b(?:the|and|is|was|were|are|to|in|of|for|at|on|it|he|she|they|has|have|with|but|still)\b/gi;
 const MALAY = /\b(?:yang|dan|tidak|tak|sudah|dah|belum|kamar|bilik|tamu|tetamu|dari|untuk|dengan|minta|rusak|rosak|ada|saya)\b/gi;
@@ -163,7 +163,7 @@ function verifyEntry(raw: unknown, block: ProseBlock): { draft: Draft; problems:
   if (invented.length > 0) fail('number_not_in_block', `english contains ${invented.join(', ')}, which the block does not; keep numbers and currencies as written`);
   // English needs no translation, so a "translated" English quote can only be a rewrite; the quote itself is used.
   const translated = entry.translated && !looksEnglish(entry.quote);
-  if (translated && NEGATION.test(entry.quote) && !ENGLISH_NEGATION.test(entry.english)) fail('negation_lost', 'the quote contains a negation that the english text does not express');
+  if (translated && hasNegation(entry.quote) && !ENGLISH_NEGATION.test(entry.english)) fail('negation_lost', 'the quote contains a negation that the english text does not express');
   if (translated && entry.english.length > entry.quote.length * 8 + 200) fail('translation_too_long', 'english is far longer than the quote; translate only what is written');
   if (!entry.translated && (FOREIGN_SCRIPT.test(entry.quote) || (entry.quote.match(MALAY)?.length ?? 0) >= 2)) fail('not_translated', 'the quote is not entirely in English; translate all of it and set translated to true');
 
@@ -175,15 +175,15 @@ function verifyEntry(raw: unknown, block: ProseBlock): { draft: Draft; problems:
 const verbatim = (quote: string): Draft =>
   ({ quote, topic: 'other', rooms: [], guest: null, status: 'open', english: quote, translated: false, flags: [UNVERIFIED_FLAG] });
 
-/** Text that names a room, an amount or a known kind of issue, or is simply long, is not small talk. */
+/** Text with a number, a hazard, a problem or a known kind of issue, or that is simply long, is not small talk. */
 function isSubstantive(text: string): boolean {
-  return /\d{3}/.test(text) || topicInText(text) !== null || text.split(/\s+/).length > 25 || (text.match(/[^\P{L}\p{Script=Latin}]/gu)?.length ?? 0) > 20;
+  return /\d/.test(text) || /\b(?:no|not|never)\b(?! (?:other|further|more|issues?|incidents?|problems?|complaints?)\b)/i.test(text) || statesHazard(text) || statesProblem(text, 'other') || topicInText(text) !== null || text.split(/\s+/).length > 25 || (text.match(/[^\P{L}\p{Script=Latin}]/gu)?.length ?? 0) > 20;
 }
 
 function uncovered(text: string, quotes: string[]): string[] {
   let rest = [text];
   for (const quote of quotes) rest = rest.flatMap((part) => part.split(quote));
-  return rest.map((part) => part.trim()).filter((part) => part !== '');
+  return rest.map((part) => part.trim()).filter((part) => /\p{L}/u.test(part));
 }
 
 function verifyBlock(reply: Reply, id: string, block: ProseBlock): Verdict {
@@ -192,7 +192,8 @@ function verifyBlock(reply: Reply, id: string, block: ProseBlock): Verdict {
   if (raw.length > MAX_ENTRIES) return { drafts: [verbatim(block.text)], ignored: null, problems: [{ code: 'too_many_entries', detail: `more than ${MAX_ENTRIES} entries for one block` }] };
   const checked = raw.map((entry) => verifyEntry(entry, block));
   if (checked.length > 0) {
-    for (const piece of uncovered(block.text, checked.map(({ draft }) => draft.quote)).filter(isSubstantive)) {
+    const rest = uncovered(block.text, checked.map(({ draft }) => draft.quote));
+    for (const piece of rest.filter(isSubstantive)) {
       checked.push({ draft: verbatim(piece), problems: [{ code: 'text_not_covered', detail: `no quote covers ${JSON.stringify(piece)}` }] });
     }
     const seen = new Set<string>();
@@ -200,7 +201,7 @@ function verifyBlock(reply: Reply, id: string, block: ProseBlock): Verdict {
       const key = JSON.stringify(draft);
       return !seen.has(key) && seen.add(key);
     });
-    return { drafts, ignored: null, problems: checked.flatMap(({ problems }) => problems) };
+    return { drafts, ignored: null, leftOut: rest.filter((piece) => !isSubstantive(piece)), problems: checked.flatMap(({ problems }) => problems) };
   }
   const ignored = answers.find((answer) => answer.ignored?.trim())?.ignored?.trim() ?? null;
   if (ignored && !isSubstantive(block.text)) return { drafts: [], ignored: 'Read as small talk.', problems: [] };
@@ -256,9 +257,10 @@ async function read(complete: Complete, blocks: ProseBlock[], log: Log): Promise
 
   const reading: ProseReading = { entries: [], ignored: [], warnings: [] };
   const unverified: string[] = [];
-  for (const [id, { drafts, ignored, problems }] of verdicts) {
+  for (const [id, { drafts, ignored, leftOut = [], problems }] of verdicts) {
     const { ref: blockRef, morning, text: blockText } = byId.get(id)!;
     if (problems.length > 0) unverified.push(blockRef);
+    for (const piece of leftOut) reading.ignored.push({ ref: blockRef, morning, text: piece, reason: 'Read as small talk.' });
     if (ignored) reading.ignored.push({ ref: blockRef, morning, text: blockText, reason: ignored });
     drafts.forEach((draft, i) => {
       reading.entries.push({ ref: drafts.length > 1 ? `${blockRef}.${i + 1}` : blockRef, blockRef, morning, blockText, ...draft });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { FeedEvent } from '../src/types.js';
+import type { FeedEvent, ProseEntry, ProseReading } from '../src/types.js';
 import { checked } from './helpers.js';
 
 const hotel = { id: 'hill', name: 'Hill Inn', timezone: '+05:30' };
@@ -20,6 +20,18 @@ function after(opened: FeedEvent, later: FeedEvent) {
 for (const [problem, update, extra = {}] of [
   ['Leak from ceiling.', 'Leak getting worse, plumber no answer.'],
   ['Leak from ceiling.', 'Leak: bucket placed, plumber called.'],
+  ['Safe jammed.', 'Safe remains locked; technician working on it.'],
+  ['Safe jammed.', 'Safe jammed. Job ticket opened.'],
+  ['Safe jammed.', 'Safe code reset. Guest cannot open the safe.'],
+  ['Aircon broken.', 'Aircon technician replaced the fuse. Unit remains out of order.'],
+  ['Aircon broken.', 'Aircon remains broken. Replacement keycard issued after moving guest.'],
+  ['Aircon broken.', 'Aircon: work to begin next week.'],
+  ['Aircon broken.', 'Aircon fixed?'],
+  ['Leak from ceiling.', 'The leak stopped for the inspection; water returned before dawn.'],
+  ['Safe jammed.', 'Safe opened for inspection, but the passport is still trapped inside.'],
+  ['Wifi down.', 'Wifi stayed stable during a test, then dropped again when the guest tried it.'],
+  ['Deposit unpaid.', 'Deposit marked collected; refund is waiting for manager approval.', { type: 'deposit_issue' }],
+  ['Aircon broken.', 'Aircon might be fixed.'],
   ['Safe jammed.', 'Tried master key, safe jammed, no luck.'],
   ['Aircon broken.', 'Aircon checked by vendor, compressor dead, part on order.'],
   ['Aircon broken.', 'Aircon temporary fix, vendor coming back Monday.'],
@@ -38,6 +50,9 @@ for (const [problem, update, extra = {}] of [
   ['Aircon broken.', 'Vendor fixed it, guest still happy.'],
   ['Deposit unpaid.', 'Deposit paid. First card declined, second card went through.', { type: 'deposit_issue' }],
   ['Passport not scanned.', 'Passport scanned and submitted.', { type: 'compliance' }],
+  ['Deposit unpaid.', 'The security deposit was collected on the second card attempt.', { type: 'deposit_issue' }],
+  ['Guaranteed no-show, not charged.', 'No-show charge was reversed after cancellation was verified.', { type: 'no_show' }],
+  ['Safe jammed.', 'Technician could not open it at first, then the safe was opened with a master key.'],
 ] as const) test(`closes when the "resolved" entry says: ${update}`, () => {
   assert.equal(after(event('07', problem, extra), done(update, extra)).state, 'newly_resolved');
 });
@@ -62,6 +77,7 @@ test('a likely outcome that cannot be tied to the issue is offered, not assumed'
 for (const [update, waiting] of [
   ['3 of the 4 passports submitted.', ['204', '207', '210', '211']],
   ['Passports submitted.', ['204', '207', '210', '211']],
+  ['Both passports submitted.', ['204', '207', '210', '211']],
   ['Passports for 204 and 207 submitted.', ['210', '211']],
 ] as const) test(`a partial backlog stays open: ${update}`, () => {
   const item = after(
@@ -106,4 +122,46 @@ for (const status of ['info', 'resolved', 'assumed_resolved'] as const) test(`a 
     ignored: [], warnings: [],
   });
   assert.equal(h.items[0]?.priority, 'act');
+});
+
+test('the last room of a list with ", and" is not lost', () => {
+  const item = after(
+    event('07', 'Passports for rooms 101, 102, and 103 need submitting.', { type: 'compliance', room: null }),
+    done('Passports for rooms 101 and 102 submitted.', { type: 'compliance', room: null }),
+  );
+  assert.equal(item.state, 'still_open');
+  assert.match(item.title, /103/);
+});
+
+test('after a partial repair the item quotes the room that is still broken', () => {
+  const item = after(event('07', 'Aircon broken in rooms 101 and 102.', { room: null }), done('Aircon repaired in room 101.', { room: '101' }));
+  assert.match(item.title, /Room 102/);
+  assert.match(item.detail, /broken in rooms 101 and 102/);
+  assert.ok(item.flags.some((flag) => flag.includes('102')));
+});
+
+const read = (text: string, over: Partial<ProseEntry>): ProseReading => ({
+  entries: [{ ref: 'log-1', blockRef: 'log-1', morning: '2027-03-08', blockText: text, quote: text, topic: 'other', rooms: [], guest: null, status: 'open', english: text, translated: false, flags: [], ...over }],
+  ignored: [], warnings: [],
+});
+
+test('a topic the text does not mention cannot choose the action', () => {
+  const text = 'Quiet night. No incidents.';
+  const h = checked({ hotel, events: [], proseText: text, morningDate: '2027-03-08' }, read(text, { topic: 'safe' }));
+  assert.ok(h.items.every((i) => i.priority !== 'act' && !/safe/i.test(i.title)));
+});
+
+test('a translation cannot close an issue when the original contains a negation', () => {
+  const text = '84房保险箱没修好，客人没有现金。';
+  const h = checked({ hotel, events: [], proseText: text, morningDate: '2027-03-08' },
+    read(text, { topic: 'safe', rooms: ['84'], status: 'resolved', translated: true, english: 'Room 84: safe repaired. Guest has no cash.' }));
+  assert.equal(h.items[0]?.priority, 'act');
+  assert.ok(h.items[0]!.flags.length > 0);
+});
+
+for (const status of ['info', 'resolved'] as const) test(`an unpaid deposit is raised even when the reader labels it other and ${status}`, () => {
+  const text = 'Room 84 deposit was never taken.';
+  const h = checked({ hotel, events: [], proseText: text, morningDate: '2027-03-08' }, read(text, { rooms: ['84'], status }));
+  assert.equal(h.items[0]?.priority, 'pending');
+  assert.match(h.items[0]!.title, /deposit/i);
 });

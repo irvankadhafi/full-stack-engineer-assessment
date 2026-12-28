@@ -79,3 +79,8 @@ test('a wrong weekday is a warning, unless the night is later than the requested
 test('empty text has no blocks and no warnings', () => {
   assert.deepEqual(segmentProse(' \n\n', '2026-05-30'), { blocks: [], warnings: [] });
 });
+
+test('a note that opens with a time after the handover belongs to the next one', () => {
+  const { blocks } = segmentProse('## Night of 27 May 2026\n- 08:15 Safe opened.\n- 02:30 Safe jammed.\n- 11pm Late arrival.\n- 8.30am breakfast late\n- Guest cancelled at 21:00', '2026-05-28');
+  assert.deepEqual(blocks.map((b) => b.morning), ['2026-05-29', '2026-05-28', '2026-05-28', '2026-05-29', '2026-05-28']);
+});

@@ -1,5 +1,5 @@
 const TOKEN = /(?<![\w.:$€£¥-])(?:(?:ph|villa|suite|cabin|chalet|bungalow|unit)[- ]?)?\d{1,4}[a-z]?(?!\w)/gi;
-const JOINER = /^\s*(?:,|and|&|\/)+\s*(?:rooms?\s+)?$/i;
+const JOINER = /^(?:\s*(?:,|and\b|&|\/))+\s*(?:rooms?\s+)?$/i;
 const AFTER_ROOM = /\brooms?\s+$/i;
 /** A number in front of or behind these is an amount, a time or a count, even when a room has the same number. */
 const NOT_A_ROOM_BEFORE = /(?:\b[A-Z]{3}|\bRM|\bRp)\s?$/;

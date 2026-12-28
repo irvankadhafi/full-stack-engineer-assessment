@@ -23,8 +23,8 @@ export function createLlmClient(env: NodeJS.ProcessEnv = process.env): Complete 
   const session = randomUUID();
 
   return async ({ system, user }) => {
-    if (!baseUrl || !URL.canParse(baseUrl) || !apiKey || !model || !(timeoutMs > 0)) {
-      throw new GenerationError('llm_not_configured', 'Set LLM_BASE_URL, LLM_API_KEY and LLM_MODEL (and a positive LLM_TIMEOUT_MS) to read prose logs.');
+    if (!baseUrl || !URL.canParse(baseUrl) || !apiKey || !model || !(timeoutMs > 0) || !(Number.isInteger(maxPerHour) && maxPerHour > 0)) {
+      throw new GenerationError('llm_not_configured', 'Set LLM_BASE_URL, LLM_API_KEY and LLM_MODEL (and positive numbers for LLM_TIMEOUT_MS and LLM_MAX_CALLS_PER_HOUR) to read prose logs.');
     }
     const messages = [{ role: 'system', content: system }, { role: 'user', content: user }];
     for (let attempt = 1; ; attempt++) {
