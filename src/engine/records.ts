@@ -22,6 +22,8 @@ export interface Entry {
   /** Contains instructions aimed at this tool. */
   hostile: boolean;
   flags: string[];
+  /** Problems the model noticed while reading prose. Shown only where the code has nothing to say itself. */
+  hints: string[];
   source: Source;
 }
 
@@ -64,7 +66,7 @@ export function normalize(request: HandoverRequest, reading: ProseReading): Norm
     if (seen.get(ref) === content) { warnings.push(`Event ${event.id} was sent more than once with the same content; counted once.`); continue; }
     if (seen.has(ref)) {
       for (let n = 2; seen.has(ref); n += 1) ref = `${event.id}#${n}`;
-      warnings.push(`Event ID ${event.id} is used by different entries; the later one is shown as ${ref}.`);
+      warnings.push(`Duplicate event ID ${event.id} on different entries; the later one is shown as ${ref}.`);
     }
     seen.set(ref, content);
 
@@ -85,7 +87,7 @@ export function normalize(request: HandoverRequest, reading: ProseReading): Norm
 
     const morning = morningOf(at, hotel.timezone);
     entries.push({
-      ref, morning, at, sortAt: at, status, hostile, flags,
+      ref, morning, at, sortAt: at, status, hostile, flags, hints: [],
       topic: hostile ? 'guest_message' : topicOfEvent(event.type, event.description, status === 'resolved'),
       room: event.room,
       rooms: event.room === null ? roomsIn(event.description) : [event.room],
@@ -108,7 +110,8 @@ export function normalize(request: HandoverRequest, reading: ProseReading): Norm
       room: null, rooms: entry.rooms, guest: entry.guest,
       status: hostile ? 'open' : entry.status,
       says: entry.english, translated: entry.translated, hostile,
-      flags: entry.morning === null ? [...entry.flags, 'The log has no readable date; the night is unknown.'] : [...entry.flags],
+      flags: entry.morning === null ? ['The log has no readable date; the night is unknown.'] : [],
+      hints: entry.flags,
       source: {
         text: entry.blockText, kind: 'prose', at: null, morning: entry.morning,
         room: entry.rooms.length > 0 ? entry.rooms.join(', ') : null, guest: entry.guest, status: null,

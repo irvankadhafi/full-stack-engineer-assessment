@@ -9,6 +9,7 @@ import { TOPIC_LABEL } from './topics.js';
 const ORDER: Topic[] = ['safe', 'medical', 'immigration', 'leak', 'deposit', 'checkout_request', 'occupancy', 'no_show', 'damage', 'booking_identity', 'aircon', 'service', 'guest_message', 'parcel', 'equipment', 'wifi', 'noise', 'keycard', 'other', 'check_in', 'walk_in'];
 const ALWAYS_ACT: ReadonlySet<Topic> = new Set<Topic>(['safe', 'immigration', 'leak', 'checkout_request', 'occupancy', 'no_show', 'damage']);
 const URGENT = /\b(?:urgent(?:ly)?|asap|first thing|immediately|emergency|fire|flood\w*|police)\b/i;
+const AMOUNT = /\b[A-Z]{3} ?\d[\d,]*(?:\.\d+)?|[$€£¥]\s?\d[\d,]*(?:\.\d+)?/g;
 const NEEDS_IDENTITY: ReadonlySet<Topic> = new Set<Topic>(['service', 'noise', 'medical', 'wifi', 'deposit', 'keycard', 'safe', 'checkout_request', 'booking_identity', 'no_show']);
 
 const ACTION: Record<Topic, string> = {
@@ -49,14 +50,15 @@ function priorityOf(thread: Thread, timing: Timing): Priority {
   const last = thread.entries.at(-1)!;
   if (last.status === 'assumed_resolved') return 'fyi';
   if (last.hostile) return 'pending';
-  if (ALWAYS_ACT.has(last.topic) || timing.leaving || timing.dueToday) return 'act';
+  if (ALWAYS_ACT.has(last.topic) || (timing.leaving && last.topic === 'deposit') || timing.dueToday) return 'act';
   return URGENT.test(last.says) ? 'act' : 'pending';
 }
 
 function flagsFor(thread: Thread, evidence: readonly Entry[]): string[] {
   const { entries } = thread;
   const topic = entries[0]!.topic;
-  const flags = entries.flatMap((e) => e.flags);
+  // Only the newest entry's gaps matter: a later update supersedes what an earlier one left out.
+  const flags = [...entries.at(-1)!.flags];
   if (entries.some((e) => e.hostile)) flags.push('Contains instructions aimed at the handover system. They were not followed, and the message is not an approval.');
   if (thread.open && NEEDS_IDENTITY.has(topic) && entries.every((e) => e.rooms.length === 0 && e.guest === null)) flags.push('No room or guest was recorded.');
   if (thread.open && entries.at(-1)!.status === 'assumed_resolved') flags.push('Assumed resolved by night staff; nobody confirmed it.');
@@ -95,6 +97,12 @@ export function renderThread(thread: Thread, state: State, all: readonly Entry[]
     if (checkIn && !timing.evidence.includes(checkIn)) timing.evidence.push(checkIn);
   }
 
+  // The newest entry often leaves out the sum or the record it contradicts; quote those from where they were logged.
+  const missing = [...new Set(entries.flatMap((e) => e.says.match(AMOUNT) ?? []))].filter((amount) => !last.says.includes(amount));
+  const context = thread.open && missing.length > 0 ? ` Amount in an earlier entry: ${missing.join(', ')}.` : '';
+  const conflicting = topic === 'occupancy' && thread.open
+    ? timing.evidence.filter((e) => e.topic === 'check_in').map((e) => ` Against that, ${e.at === null ? `the log for the night ending ${dayLabel(e.morning)}` : timeLabel(e.at, timezone)} says: "${e.says.trim()}"`).join('') : '';
+
   const where = whereOf(thread);
   const title = where ? `${where}: ${TOPIC_LABEL[topic]}` : TOPIC_LABEL[topic];
   const action = thread.open ? actionFor(thread, timing) : null;
@@ -104,14 +112,14 @@ export function renderThread(thread: Thread, state: State, all: readonly Entry[]
     : `${when}${last.translated ? ' (translated)' : ''}: "${last.says.trim()}"`;
   const since = thread.open && entries[0]!.morning < last.morning ? ` Open since the night ending ${dayLabel(entries[0]!.morning)}.` : '';
   const stale = thread.open && last.morning < morning ? ' No later update.' : '';
-  const notes = thread.open ? timing.notes.map((note) => ` ${note}`).join('') : '';
   const priority = priorityOf(thread, timing);
+  const flags = [...flagsFor(thread, timing.evidence), ...(thread.open ? timing.flags : [])];
 
   return {
     title, action, priority, state,
-    text: `${where ? `${where}: ` : ''}${action ?? TOPIC_LABEL[topic]}. ${said}${notes}${since}${stale}`,
+    text: `${where ? `${where}: ` : ''}${action ?? TOPIC_LABEL[topic]}. ${said}${context}${conflicting}${since}${stale}`,
     refs: [...new Set([...entries, ...(thread.open ? timing.evidence : [])].map((e) => e.ref))],
-    flags: [...flagsFor(thread, timing.evidence), ...(thread.open ? timing.flags : [])],
+    flags: flags.length > 0 ? flags : last.hints,
     rank: (timing.leaving && thread.open ? 0 : 100) + ORDER.indexOf(topic),
   };
 }

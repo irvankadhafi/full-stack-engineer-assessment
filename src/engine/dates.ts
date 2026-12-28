@@ -4,9 +4,9 @@ import { addDays, dayLabel, localIso, nextWeekday, timeLabel } from './time.js';
 
 /** What the sources say about when something is due, resolved from the night each entry was written. */
 export interface Timing {
+  /** Includes dates this code calculated, always worded as "Worked out", so item text stays source-only. */
   flags: string[];
-  notes: string[];
-  /** Other entries the notes rely on; the item must cite them. */
+  /** Other entries the calculations rely on; the item must cite them. */
   evidence: Entry[];
   /** The guest is, or may be, leaving on or before the requested morning. */
   leaving: boolean;
@@ -29,7 +29,7 @@ function tomorrowOf(entry: Entry, timezone: string): string[] {
 }
 
 export function timingOf(thread: Thread, all: readonly Entry[], morning: string, timezone: string): Timing {
-  const timing: Timing = { flags: [], notes: [], evidence: [], leaving: false, dueToday: false };
+  const timing: Timing = { flags: [], evidence: [], leaving: false, dueToday: false };
   const rooms = thread.entries.flatMap((e) => e.rooms);
   const guest = thread.entries.find((e) => e.guest !== null)?.guest ?? null;
 
@@ -51,7 +51,7 @@ export function timingOf(thread: Thread, all: readonly Entry[], morning: string,
   }
 
   if (stay && stayEnds && ['deposit', 'booking_identity', 'occupancy', 'checkout_request', 'safe'].includes(thread.entries[0]!.topic)) {
-    timing.notes.push(`The ${nights}-night stay logged on the night ending ${dayLabel(stay.morning)} points to departure on ${dayLabel(stayEnds)}.`);
+    timing.flags.push(`Worked out: the ${nights}-night stay logged on the night ending ${dayLabel(stay.morning)} points to departure on ${dayLabel(stayEnds)}.`);
     timing.evidence.push(stay);
     timing.leaving = stayEnds <= morning;
     if (stated.length > 0 && !stated.includes(stayEnds)) timing.flags.push('The stated departure does not match the length of stay.');
@@ -59,7 +59,7 @@ export function timingOf(thread: Thread, all: readonly Entry[], morning: string,
   if (stated.some((day) => day <= morning)) timing.leaving = true;
   const last = thread.entries.at(-1)!;
   if (thread.open && stated.length > 0 && stated[0]! < morning && last.morning < morning) {
-    timing.flags.push('The guest may already have left; no later entry says so.');
+    timing.flags.push(`The departure date written in the log (${stated.map(dayLabel).join(' or ')}) may have passed; no later entry says whether the guest left.`);
   }
 
   const days = new Set(thread.entries.flatMap((e) => {
@@ -67,7 +67,7 @@ export function timingOf(thread: Thread, all: readonly Entry[], morning: string,
     return [...e.says.matchAll(SCHEDULED)].map((match) => nextWeekday(from, match[1]!));
   }));
   for (const day of days) {
-    if (day === morning) { timing.dueToday = true; timing.notes.push(`Scheduled for this morning (${dayLabel(day)}).`); }
+    if (day === morning) { timing.dueToday = true; timing.flags.push(`Worked out: the scheduled day is this morning, ${dayLabel(day)}.`); }
     else if (day < morning && last.morning < day) timing.flags.push(`The scheduled day (${dayLabel(day)}) has passed with no outcome recorded.`);
   }
 
@@ -86,7 +86,7 @@ function deadline(thread: Thread, all: readonly Entry[], morning: string, timezo
     const checkIn = all.findLast((e) => e.topic === 'check_in' && e.at !== null && e.at <= reported.sortAt && e.at > reported.sortAt - 86_400_000 && sharesRoom(e.rooms, [room]));
     if (!checkIn) { unknown.push(room); continue; }
     const due = checkIn.at! + hours * 3_600_000;
-    timing.notes.push(`Room ${room} checked in ${timeLabel(checkIn.at!, timezone)}, so its ${hours}-hour deadline ${due <= end ? 'passed' : 'is'} ${timeLabel(due, timezone)}.`);
+    timing.flags.push(`Worked out: room ${room} checked in ${timeLabel(checkIn.at!, timezone)}, so its ${hours}-hour deadline ${due <= end ? 'passed' : 'is'} ${timeLabel(due, timezone)}.`);
     timing.evidence.push(checkIn);
   }
   if (unknown.length > 0) timing.flags.push(`Check-in time is not logged for room${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}, so the ${hours}-hour deadline cannot be confirmed.`);

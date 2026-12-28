@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { morningOf } from './engine/time.js';
 import type { ProseReader } from './prose/extract.js';
 import { segmentProse } from './prose/segment.js';
 import {
@@ -26,19 +27,6 @@ export interface AppDeps {
   readProse: ProseReader;
   build: (request: HandoverRequest, reading: ProseReading) => Handover;
   logger?: FastifyServerOptions['logger'];
-}
-
-function offsetMinutes(timezone: string): number {
-  if (timezone === 'Z') return 0;
-  const sign = timezone[0] === '-' ? -1 : 1;
-  return sign * (Number(timezone.slice(1, 3)) * 60 + Number(timezone.slice(4, 6)));
-}
-
-function morningFor(timestamp: string, timezone: string): string {
-  const local = new Date(Date.parse(timestamp) + offsetMinutes(timezone) * 60_000);
-  const date = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
-  if (local.getUTCHours() >= 7) date.setUTCDate(date.getUTCDate() + 1);
-  return date.toISOString().slice(0, 10);
 }
 
 function countBy<T>(items: T[], key: (item: T) => string): Record<string, number> {
@@ -93,7 +81,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const data = JSON.parse(eventsJson) as { hotel: HandoverRequest['hotel']; events: HandoverRequest['events'] };
     const hotel = { id: data.hotel.id, name: data.hotel.name, timezone: data.hotel.timezone };
     const mornings = new Set<string>();
-    for (const event of data.events) mornings.add(morningFor(event.timestamp, hotel.timezone));
+    for (const event of data.events) mornings.add(morningOf(Date.parse(event.timestamp), hotel.timezone));
     const latest = [...mornings].sort().at(-1) ?? new Date().toISOString().slice(0, 10);
     for (const block of segmentProse(proseText, latest).blocks) {
       if (block.morning) mornings.add(block.morning);
