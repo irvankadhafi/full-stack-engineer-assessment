@@ -38,7 +38,7 @@ const NIGHT = 'night|evening|malam|晚|夜|คืน';
 const MORNING = 'morning|ending|ends|ended|until|pagi|berakhir|hingga|sampai|早|凌晨|เช้า';
 const CUE = new RegExp(`(${NIGHT})|(${MORNING})`, 'giu');
 const HEADING_WORDS = new RegExp(
-  `${NIGHT}|${MORNING}|${WEEKDAY}|\\d{1,2}[:.]\\d{2}|(?<!\\p{L})(?:over|the|of|to|for|end|shift|syif|sif|handover|log|logs|report|notes?|date|tarikh|tanggal|laporan|dan|and|am|pm)(?!\\p{L})|[至到的班交接日志记录]|\\P{L}`,
+  `${NIGHT}|${MORNING}|${WEEKDAY}|\\d{1,2}[:.]\\d{2}|(?<!\\p{L})(?:over|the|of|to|for|end|shift|syif|sif|handover|log|logs|report|notes?|date|tarikh|tanggal|laporan|dan|and|am|pm)(?!\\p{L})|[至到的班交接日志记录]|กะ|ถึง|วันที่|\\P{L}`,
   'giu',
 );
 
@@ -66,7 +66,9 @@ function findDates(line: string): Written[] {
       const day = Number(g.day);
       // 2024 is a leap year, so 29 February survives until the real year is known.
       if (utc(2024, month, day) === null) continue;
-      const year = g.year ? Number(g.year) + (g.year.length === 2 ? 2000 : 0) : undefined;
+      const written = Number(g.year);
+      // Thai logs may count years in the Buddhist era, 543 ahead.
+      const year = g.year ? written + (written < 100 ? 2000 : written > 2400 ? -543 : 0) : undefined;
       const end = at + match[0].length;
       if (g.day0) {
         const first = Number(g.day0);

@@ -39,7 +39,7 @@ test('reads two nights in one text and keeps sub-headings inside their night', (
 test('reads the night from many heading styles', () => {
   for (const heading of [
     '## Night of 2026-05-27', '## 27/5 night', '27/05/2026 malam', 'Night of Wed 27 May', '## May 27th night shift', '**Night of 27-28 May**',
-    '## Morning of 28 May', '## Night shift ending 28 May 2026', '## Morning of 28 May (night of 27 May)', 'Syif malam 27 Mei', '## 5月27日晚班', '5月27日 至 5月28日',
+    '## Morning of 28 May', '## Night shift ending 28 May 2026', '## Morning of 28 May (night of 27 May)', 'Syif malam 27 Mei', '## 5月27日晚班', '5月27日 至 5月28日', 'กะคืน 27/5/2569 ถึงเช้า 28/5/2569',
   ]) assert.deepEqual(morningOf(heading), { morning: '2026-05-28', warnings: [] }, heading);
 });
 
