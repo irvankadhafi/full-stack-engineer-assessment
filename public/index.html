@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night-shift handover</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Night-shift handover</h1>
+  <form id="pick">
+    <label for="morning">Morning of</label>
+    <input id="morning" name="morning" type="date" required list="mornings">
+    <datalist id="mornings"></datalist>
+    <button type="submit">Generate</button>
+  </form>
+  <details id="other">
+    <summary>Use other data</summary>
+    <form id="custom">
+      <p><label for="c-hotel">Hotel JSON</label><br>
+      <textarea id="c-hotel" rows="3" spellcheck="false"></textarea><br>
+      <span class="field-error" id="e-hotel" role="alert"></span></p>
+      <p><label for="c-events">Events JSON (array or { hotel, events })</label><br>
+      <textarea id="c-events" rows="5" spellcheck="false"></textarea><br>
+      <span class="field-error" id="e-events" role="alert"></span></p>
+      <p><label for="c-prose">Prose night log</label><br>
+      <textarea id="c-prose" rows="5" spellcheck="false"></textarea></p>
+      <p><label for="c-morning">Morning of</label>
+      <input id="c-morning" type="date" required></p>
+      <button type="submit">Generate from this data</button>
+    </form>
+  </details>
+</header>
+
+<main>
+  <p id="status" aria-live="polite"></p>
+  <section id="result" hidden>
+    <h2 id="hotel-name"></h2>
+    <p id="shift"></p>
+    <ul id="counts"></ul>
+    <section id="warnings-sec" hidden>
+      <h3>Warnings</h3>
+      <ul id="warnings"></ul>
+    </section>
+    <div id="groups"></div>
+    <details id="notshown-sec" hidden>
+      <summary>Entries not shown</summary>
+      <ul id="notshown"></ul>
+    </details>
+  </section>
+  <section id="error" hidden>
+    <h3>Handover could not be generated</h3>
+    <p id="error-msg"></p>
+    <p id="error-meta"></p>
+    <button id="retry" type="button">Retry</button>
+  </section>
+</main>
+<script src="app.js" defer></script>
+</body>
+</html>

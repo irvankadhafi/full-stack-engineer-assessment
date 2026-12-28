@@ -1,0 +1,238 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const STATE_WORDS = {
+  still_open: 'Still open',
+  newly_resolved: 'Resolved overnight',
+  new_tonight: 'New tonight',
+  resolved_earlier: 'Resolved earlier',
+};
+const GROUPS = [
+  ['act', 'Act now'],
+  ['pending', 'Pending'],
+  ['fyi', 'FYI'],
+];
+
+let sample = null; // { hotel, events, proseText, mornings }
+let lastRequest = null; // { body } for retry
+let seq = 0; // ignore stale responses
+
+function el(tag, text) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function setStatus(msg) {
+  $('status').textContent = msg;
+}
+
+function showError(message, code, requestId) {
+  $('result').hidden = true;
+  $('error').hidden = false;
+  $('error-msg').textContent = message;
+  const bits = [];
+  if (code) bits.push('Code: ' + code);
+  if (requestId) bits.push('Request: ' + requestId);
+  $('error-meta').textContent = bits.join(' · ');
+  setStatus('Failed.');
+}
+
+async function generate(body) {
+  lastRequest = body;
+  const mySeq = ++seq;
+  $('error').hidden = true;
+  setStatus('Loading handover…');
+  let res, data;
+  try {
+    res = await fetch('/handover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    data = await res.json().catch(() => null);
+  } catch {
+    if (mySeq === seq) showError('Network error — the server could not be reached.', null, null);
+    return;
+  }
+  if (mySeq !== seq) return; // a newer request is in flight
+  if (!res.ok) {
+    const code = data && (data.code || data.error);
+    showError(
+      (data && data.message) || 'The server returned an error (' + res.status + ').',
+      code || String(res.status),
+      data && data.requestId
+    );
+    return;
+  }
+  render(data);
+  setStatus('Handover for ' + data.morningDate + ' loaded.');
+}
+
+function render(h) {
+  $('error').hidden = true;
+  const result = $('result');
+  result.hidden = false;
+
+  $('hotel-name').textContent = h.hotel.name;
+  $('shift').textContent = 'Shift ' + fmtAt(h.shift.start) + ' → ' + fmtAt(h.shift.end) + ' (hotel time)';
+
+  const counts = $('counts');
+  counts.replaceChildren();
+  for (const [key, label] of GROUPS) {
+    const n = h.items.filter((it) => it.priority === key).length;
+    counts.append(el('li', label + ': ' + n));
+  }
+
+  const wSec = $('warnings-sec');
+  const wList = $('warnings');
+  wList.replaceChildren();
+  wSec.hidden = h.warnings.length === 0;
+  for (const w of h.warnings) wList.append(el('li', w));
+
+  const groups = $('groups');
+  groups.replaceChildren();
+  for (const [key, label] of GROUPS) {
+    const items = h.items.filter((it) => it.priority === key);
+    if (items.length === 0) continue;
+    const sec = el('section');
+    sec.className = 'group group-' + key;
+    sec.append(el('h3', label + ' (' + items.length + ')'));
+    for (const it of items) sec.append(renderItem(it, h.sources));
+    groups.append(sec);
+  }
+
+  const nsSec = $('notshown-sec');
+  const nsList = $('notshown');
+  nsList.replaceChildren();
+  nsSec.hidden = h.coverage.notShown.length === 0;
+  for (const n of h.coverage.notShown) nsList.append(el('li', n.ref + ' — ' + n.reason));
+}
+
+function renderItem(item, sources) {
+  const card = el('article');
+  card.className = 'item state-' + item.state;
+
+  const head = el('p');
+  head.className = 'item-head';
+  head.append(el('strong', STATE_WORDS[item.state] || item.state));
+  head.append(document.createTextNode(' — ' + item.title));
+  card.append(head);
+
+  card.append(el('p', item.text));
+  if (item.action && !item.text.includes(item.action)) {
+    const a = el('p', 'Suggested action: ' + item.action);
+    a.className = 'action';
+    card.append(a);
+  }
+  if (item.flags.length > 0) {
+    const f = el('ul');
+    f.className = 'flags';
+    for (const flag of item.flags) f.append(el('li', 'Flag: ' + flag));
+    card.append(f);
+  }
+
+  const det = el('details');
+  det.className = 'sources';
+  if (item.priority === 'fyi' && item.state === 'resolved_earlier') card.classList.add('muted');
+  det.append(el('summary', 'Sources (' + item.refs.length + ')'));
+  for (const ref of item.refs) {
+    const s = sources[ref];
+    if (!s) continue;
+    const block = el('div');
+    block.className = 'source';
+    const when = s.at ? fmtAt(s.at) : (s.morning ? 'Night ending ' + s.morning : 'Undated');
+    block.append(el('p', ref + ' · ' + (s.kind === 'event' ? 'event' : 'log') + ' · ' + when));
+    const pre = el('pre');
+    pre.textContent = s.text;
+    block.append(pre);
+    if (s.translation) {
+      const t = el('p', 'Machine translation: ' + s.translation);
+      t.className = 'translation';
+      block.append(t);
+    }
+    det.append(block);
+  }
+  card.append(det);
+  return card;
+}
+
+function fmtAt(iso) {
+  // Keep the hotel-local wall time from the ISO string; no timezone conversion.
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso);
+  return m ? m[1] + ' ' + m[2] : iso;
+}
+
+async function boot() {
+  setStatus('Loading sample data…');
+  try {
+    const res = await fetch('/sample');
+    if (!res.ok) throw new Error(String(res.status));
+    sample = await res.json();
+  } catch (e) {
+    setStatus('Could not load sample data (' + e.message + '). Use "Use other data" below.');
+    return;
+  }
+  setStatus('');
+  const list = $('mornings');
+  for (const m of sample.mornings) list.append(el('option', m));
+  $('morning').value = sample.mornings[sample.mornings.length - 1] || '';
+  if ($('morning').value) {
+    generate({ hotel: sample.hotel, events: sample.events, proseText: sample.proseText, morningDate: $('morning').value });
+  }
+}
+
+$('pick').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!sample) return;
+  generate({ hotel: sample.hotel, events: sample.events, proseText: sample.proseText, morningDate: $('morning').value });
+});
+
+$('custom').addEventListener('submit', (e) => {
+  e.preventDefault();
+  $('e-hotel').textContent = '';
+  $('e-events').textContent = '';
+  let hotel = null, events = [], ok = true;
+  const hotelRaw = $('c-hotel').value.trim();
+  const eventsRaw = $('c-events').value.trim();
+  try {
+    const parsed = eventsRaw ? JSON.parse(eventsRaw) : [];
+    if (Array.isArray(parsed)) {
+      events = parsed;
+    } else if (parsed && Array.isArray(parsed.events)) {
+      events = parsed.events;
+      if (!hotelRaw && parsed.hotel) hotel = parsed.hotel;
+    } else {
+      $('e-events').textContent = 'Expected an array or an object with an "events" array.';
+      ok = false;
+    }
+  } catch (err) {
+    $('e-events').textContent = 'Invalid JSON: ' + err.message;
+    ok = false;
+  }
+  if (hotelRaw) {
+    try {
+      hotel = JSON.parse(hotelRaw);
+    } catch (err) {
+      $('e-hotel').textContent = 'Invalid JSON: ' + err.message;
+      ok = false;
+    }
+  }
+  if (!hotel) {
+    $('e-hotel').textContent = $('e-hotel').textContent || 'Hotel is required (or include it in the events JSON).';
+    ok = false;
+  }
+  if (!ok) return;
+  generate({ hotel, events, proseText: $('c-prose').value, morningDate: $('c-morning').value });
+});
+
+$('retry').addEventListener('click', () => {
+  if (lastRequest) generate(lastRequest);
+});
+
+// Open disclosures so printouts include sources and not-shown entries.
+window.addEventListener('beforeprint', () => {
+  for (const d of document.querySelectorAll('details')) d.open = true;
+});
+
+boot();
