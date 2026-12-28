@@ -14,15 +14,19 @@ export function checked(request: HandoverRequest, reading: ProseReading = { entr
   const cutoff = Date.parse(`${request.morningDate}T07:00:00${request.hotel.timezone}`);
   const events = request.events.filter(e => Date.parse(e.timestamp) <= cutoff);
   const entries = reading.entries.filter(e => !e.morning || e.morning <= request.morningDate);
-  const accounted = new Set<string>();
+  const ignored = reading.ignored.filter(e => !e.morning || e.morning <= request.morningDate);
+  const accounted = new Set(h.items.flatMap(item => item.refs));
+  assert.equal(accounted.size + h.coverage.notShown.length, h.coverage.considered, 'multiple entries share a ref or disappeared');
   const rank = { act: 0, pending: 1, fyi: 2 };
   let previous = 0;
   for (const [ref, source] of Object.entries(h.sources)) {
     if (source.kind === 'event') {
-      assert.ok(events.some(e => e.description === source.text && e.timestamp === source.at && e.room === source.room), ref);
+      assert.ok(source.at, ref);
+      const instant = Date.parse(source.at);
+      assert.ok(events.some(e => e.description === source.text && Date.parse(e.timestamp) === instant && e.room === source.room && e.guest === source.guest), ref);
     } else {
       assert.ok(source.text && request.proseText.includes(source.text), ref);
-      assert.ok(entries.some(e => e.ref === ref && e.blockText.includes(source.text)) || reading.ignored.some(e => e.ref === ref && e.text === source.text), ref);
+      assert.ok(entries.some(e => e.blockText.includes(source.text) && (e.ref === ref || events.some(event => event.id === e.ref))), ref);
     }
   }
   for (const item of h.items) {
@@ -33,9 +37,8 @@ export function checked(request: HandoverRequest, reading: ProseReading = { entr
     for (const ref of item.refs) {
       const source = h.sources[ref];
       assert.ok(source, `missing ${ref}`);
-      accounted.add(ref);
       const fields = [source.text, source.room, source.guest, source.at, source.morning];
-      if (source.at) {
+      if (source.kind === 'event') {
         const event = events.find(e => e.id === ref);
         if (event) assert.equal(source.text, event.description);
       }
@@ -47,8 +50,7 @@ export function checked(request: HandoverRequest, reading: ProseReading = { entr
     assert.ok(reason.trim() && !accounted.has(ref), ref);
     accounted.add(ref);
   }
-  assert.equal(accounted.size, h.coverage.considered);
-  for (const e of [...events, ...entries]) assert.ok(accounted.has('id' in e ? e.id : e.ref), JSON.stringify(e));
-  assert.equal(h.coverage.excludedLater, request.events.length - events.length + reading.entries.length - entries.length);
+  for (const e of [...events, ...entries, ...ignored]) assert.ok(accounted.has('id' in e ? e.id : e.ref), JSON.stringify(e));
+  assert.equal(h.coverage.excludedLater, request.events.length - events.length + reading.entries.length - entries.length + reading.ignored.length - ignored.length);
   return h;
 }
