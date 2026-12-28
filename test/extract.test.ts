@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { createProseReader } from '../src/prose/extract.js';
 import { createLlmClient, type Complete } from '../src/prose/llm.js';
-import { GenerationError, type Log, type ProseBlock } from '../src/types.js';
+import { GenerationError, UNVERIFIED_FLAG, type Log, type ProseBlock } from '../src/types.js';
 
 const silent: Log = { info() {}, warn() {}, error() {} };
 const block = (text: string, n = 1): ProseBlock => ({ ref: `log-2026-05-28-0${n}`, morning: '2026-05-28', text });
@@ -40,7 +40,7 @@ test('a block can hold several issues, and greetings are ignored with a reason',
     ] },
   ] });
   const reading = await read([block('Hi all!'), mixed], silent);
-  assert.deepEqual(reading.ignored, [{ ref: 'log-2026-05-28-01', text: 'Hi all!', reason: 'greeting' }]);
+  assert.deepEqual(reading.ignored, [{ ref: 'log-2026-05-28-01', morning: '2026-05-28', text: 'Hi all!', reason: 'greeting' }]);
   assert.deepEqual(reading.entries.map((e) => [e.ref, e.quote]), [
     ['log-2026-05-28-02.1', 'Coffee machine is\nbroken.'], ['log-2026-05-28-02.2', 'Printer too.'],
   ]);
@@ -67,7 +67,7 @@ test('invented facts are sent back once and never reach the reading', async () =
     assert.equal(entries.length, 1, name);
     const [kept] = entries;
     assert.deepEqual([kept!.quote, kept!.english, kept!.topic, kept!.status, kept!.guest], [source.text, source.text, 'other', 'open', null], name);
-    assert.match(kept!.flags.join(), /Read the original/, name);
+    assert.deepEqual(kept!.flags, [UNVERIFIED_FLAG], name);
   }
 });
 
@@ -197,6 +197,30 @@ test('the client retries a 5xx once and sends a deterministic JSON request', asy
   assert.equal(bodies.length, 2);
   const { temperature, response_format } = JSON.parse(bodies[1]!);
   assert.deepEqual([temperature, response_format], [0, { type: 'json_object' }]);
+});
+
+test('a model that rejects temperature is asked again without it, and this is remembered', async (t) => {
+  const sent: boolean[] = [];
+  let complaint = "Unsupported value: 'temperature' does not support 0 with this model.";
+  const env = await endpoint(t, (req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; }).on('end', () => {
+      const hasTemperature = 'temperature' in JSON.parse(body);
+      sent.push(hasTemperature);
+      if (hasTemperature) res.writeHead(400).end(JSON.stringify({ error: { message: complaint } }));
+      else if (sent.length === 2) res.writeHead(503).end();
+      else res.end(JSON.stringify({ choices: [{ message: { content: '{}' } }] }));
+    });
+  });
+  const complete = createLlmClient(env);
+  await complete(chat);
+  await complete(chat);
+  assert.deepEqual(sent, [true, false, false, false]);
+
+  sent.length = 0;
+  complaint = 'Unknown model.';
+  await assert.rejects(createLlmClient(env)(chat), failsWith('llm_http_error'));
+  assert.deepEqual(sent, [true]);
 });
 
 test('client failures have precise codes and leak nothing', async (t) => {

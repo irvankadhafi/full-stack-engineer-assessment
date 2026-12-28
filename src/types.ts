@@ -57,10 +57,13 @@ export interface ProseEntry {
   flags: string[];
 }
 
+/** Flag on an entry whose reading failed verification; the entry is then the untouched original text. */
+export const UNVERIFIED_FLAG = 'This entry could not be read reliably. Read the original text.';
+
 export interface ProseReading {
   entries: ProseEntry[];
   /** Blocks that carry nothing to hand over (greetings, sign-off). */
-  ignored: { ref: string; text: string; reason: string }[];
+  ignored: { ref: string; morning: string | null; text: string; reason: string }[];
   warnings: string[];
 }
 
@@ -73,7 +76,9 @@ export interface HandoverItem {
   priority: Priority;
   state: State;
   refs: string[];
+  /** `text` in two parts: the headline (who and what to do) and the evidence behind it. */
   title: string;
+  detail: string;
   /** Suggested next step, or null when nothing is needed. */
   action: string | null;
   /** Missing, contradictory or ambiguous information in the sources. */

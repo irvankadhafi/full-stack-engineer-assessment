@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { GenerationError, TOPICS, type Log, type ProseBlock, type ProseEntry, type ProseReading } from '../types.js';
+import { GenerationError, TOPICS, UNVERIFIED_FLAG, type Log, type ProseBlock, type ProseEntry, type ProseReading } from '../types.js';
 import type { Complete } from './llm.js';
 
 export type ProseReader = (blocks: ProseBlock[], log: Log) => Promise<ProseReading>;
 
 const CACHE_LIMIT = 200;
-const UNVERIFIED = 'This entry could not be read reliably. Read the original text.';
 
 const SYSTEM_PROMPT = `You read free-text notes written by hotel night staff, in any language, and label what they say. You do not summarise, advise or decide.
 
@@ -24,7 +23,8 @@ Fields:
 - topic: one of ${TOPICS.join(', ')}. occupancy = the room's real occupancy differs from the system; checkout_request = something a departing guest asked for; booking_identity = a name or booking mismatch; service = a complaint about service or food; equipment = broken hotel equipment without its own topic. Choose by the underlying problem, not by a side detail.
 - rooms: room numbers this entry is about, exactly as written, without the word "room". Do not include floors, amounts or times.
 - guest: the guest's name exactly as written in the block, or null. "the guest", "a gentleman" and similar are not names.
-- status: "open" = needs someone to act or is not finished; "resolved" = the writer states it was done; "assumed_resolved" = the writer only guesses or assumes it is fine, and nobody confirmed; "info" = nothing was wrong and nothing is needed.
+- status: "open" = needs someone to act or is not finished; "resolved" = the writer states it was done; "assumed_resolved" = the writer only guesses or assumes it is fine, and nobody confirmed; "info" = nothing was wrong and nothing is needed. To decide: use open only when the text shows something unfinished, broken or handed over; a problem described without any outcome is open; a problem the writer says is fixed is resolved; an event that went normally is info, not resolved.
+- A remark explaining why or how the log itself was written is background: topic "other", status "info", unless the writer asks someone to act on it.
 - english: if the quote is entirely in English, repeat it and set translated to false. Otherwise a complete, literal English translation of the whole quote, with translated true. Add nothing and leave nothing out. Keep numbers, amounts and currencies as written; never add a currency the text does not give. Translate relative dates literally ("tomorrow", "last night") and never turn them into a calendar date.
 - problems: short English notes on information in this entry that is missing, contradictory or ambiguous, such as a room that was not identified. Only what the text itself shows. No advice. Usually empty.
 
@@ -140,7 +140,7 @@ function verifyEntry(raw: unknown, block: ProseBlock): { draft: Draft; problems:
 }
 
 const verbatim = (quote: string): Draft =>
-  ({ quote, topic: 'other', rooms: [], guest: null, status: 'open', english: quote, translated: false, flags: [UNVERIFIED] });
+  ({ quote, topic: 'other', rooms: [], guest: null, status: 'open', english: quote, translated: false, flags: [UNVERIFIED_FLAG] });
 
 function verifyBlock(reply: Reply, id: string, block: ProseBlock): Verdict {
   const answers = reply.blocks.filter((answer) => answer.id === id);
@@ -209,7 +209,7 @@ async function read(complete: Complete, blocks: ProseBlock[], log: Log): Promise
   for (const [id, { drafts, ignored, problems }] of verdicts) {
     const { ref: blockRef, morning, text: blockText } = byId.get(id)!;
     if (problems.length > 0) unverified.push(blockRef);
-    if (ignored) reading.ignored.push({ ref: blockRef, text: blockText, reason: ignored });
+    if (ignored) reading.ignored.push({ ref: blockRef, morning, text: blockText, reason: ignored });
     drafts.forEach((draft, i) => {
       reading.entries.push({ ref: drafts.length > 1 ? `${blockRef}.${i + 1}` : blockRef, blockRef, morning, blockText, ...draft });
     });
