@@ -15,6 +15,10 @@ I chose this because reconciliation has to give the same answer every time and h
 - **A model for structured events.** Descriptions are matched by English patterns in `src/engine/topics.ts`.
 - **Visual design** beyond what makes the page readable on a phone.
 
+### Time
+
+I built, deployed and reviewed the service from 12:45 to 14:46, Jakarta time. Several models worked in parallel, so this is more work than two hours by hand. Later that afternoon I edited this document, prepared the conversation export and added two tests. The service itself did not change.
+
 ## Reconciliation across nights
 
 1. Every entry is assigned to the shift that ends at the next 07:00 hotel time. Entries after the requested 07:00 are dropped before anything else runs.
@@ -45,6 +49,7 @@ The model has no tools and cannot write to the manager in its own words: its not
 - Closing depends on English wording, and wording has no end. Each review found new phrases that closed an issue wrongly: in the last one, 6 of 22 invented notes about unfinished work did. Those are fixed and tested, but others will exist. In a set of 71 ordinary fix notes, 52 closed the issue. Almost all the others stayed open with the later entry quoted beside them.
 - A log note counts as written after 07:00 only when it opens with the time ("08:15 Safe opened"). A later time in the middle of a sentence is not recognised.
 - If a client disconnects, the model call still finishes. Its result is cached, so a retry gets it at once, but it holds one of four slots for up to 45 seconds.
+- The deployed service depends on one outside model provider and on my own server. If the provider is down or limits access, a new log gets a 502. Feeds without prose, and logs already in the cache, still work.
 - A log heading without a year takes the year closest to the requested morning.
 - Structured descriptions that are not in English get the topic "other" and may show as separate items instead of one thread.
 - An issue described in very different words on two nights can appear twice.
@@ -53,7 +58,19 @@ The model has no tools and cannot write to the manager in its own words: its not
 
 ## Where AI helped most
 
-I worked with several models in separate roles. Claude Opus 5.6 wrote the contract, the engine and the prose reader. DeepSeek V4.1 Flash wrote the HTTP layer and Ember-1 the browser view. GPT-6.3 Astra wrote the acceptance tests from the brief and the data alone, without seeing the engine, and later reviewed the result. Claude Opus 5.6, Claude Sonnet 5.6, DeepSeek V4.1 Flash and Muse Ember 1.1 then audited correctness, security, conformance to the brief and the browser view, and GPT-6.3 Astra reviewed the whole repository again before submission. Keeping author and tester apart found the most problems.
+I ran the build from omp, a terminal coding agent. One lead model planned and integrated, and other models worked in separate sessions. AI helped most in testing: a model that had not written the code found errors that the author's own tests had passed.
+
+| Stage | Model | Work |
+|---|---|---|
+| Build | Claude Opus 5.6, lead | Contract, engine, integration, all fixes |
+| Build | Claude Opus 5.6, worker | Prose reader |
+| Build | DeepSeek V4.1 Flash | HTTP, validation, logging, Dockerfile |
+| Build | Ember-1 | Browser view |
+| Test | GPT-6.3 Astra | Acceptance tests from the brief and the data alone, without seeing the engine, then a review with 15 findings |
+| Audit | Claude Opus 5.6, Claude Sonnet 5.6, DeepSeek V4.1 Flash, Muse Ember 1.1 | Correctness, security, conformance to the brief, browser view, in that order |
+| Final review | GPT-6.3 Astra, 12 reviewers with one focus each | 15 findings in the code, 12 of them high priority, plus corrections to the documents |
+
+The 12 final reviewers were one model, so agreement between them is not independent confirmation. I fixed every code finding except one: a client that disconnects does not cancel its model call. The reason is under "Limits on unseen input".
 
 ### One AI claim I checked
 
@@ -75,4 +92,6 @@ The engine, written by Claude, treated `status: "resolved"` as proof that an iss
 
 ## One thing that surprised me
 
-How often "resolved" is not true. In the sample, a parcel marked resolved is still waiting at the desk, a no-show charge described as settled is disputed the next night, and a wifi complaint is only assumed to be fine. I expected the difficulty to be the languages. It was deciding when to believe that something is finished.
+How often "resolved" is not true. In the sample, a parcel marked resolved is still waiting at the desk, a no-show charge described as settled is disputed the next night, and a wifi complaint is only assumed to be fine.
+
+It also took three attempts to handle. Believing the status was wrong, and so was looking for negative words. Requiring a statement of completion works much better, and the last review still found six phrases that got past it. Reading the Chinese entries was the easier part: in ten readings of the sample log, every open issue came out the same.
