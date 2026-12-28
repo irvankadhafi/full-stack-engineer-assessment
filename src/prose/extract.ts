@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { GenerationError, TOPICS, UNVERIFIED_FLAG, type Log, type ProseBlock, type ProseEntry, type ProseReading } from '../types.js';
+import { topicInText } from '../engine/topics.js';
 import type { Complete } from './llm.js';
 
 export type ProseReader = (blocks: ProseBlock[], log: Log) => Promise<ProseReading>;
@@ -88,7 +89,7 @@ function numbersIn(source: string): Set<string> {
   for (const [number] of text.matchAll(NUMBER)) {
     numbers.add(canonical(number));
     if (/^\d{1,3}(?:\.\d{3})+$/.test(number)) numbers.add(number.replaceAll('.', ''));
-    // "112,115" is two rooms; "1,000" is one amount.
+  // "101,102" is two rooms; "1,000" is one amount.
     if (!/^\d{1,2}(?:,\d{3})+/.test(number)) for (const part of number.split(',')) numbers.add(canonical(part));
   }
   for (const [, number, scale] of text.matchAll(/(\d+(?:[.,]\d+)?)\s*(k|rb|ribu|jt|juta|พัน|หมื่น|百|千|万|萬)(?![a-z])/gi)) {
@@ -112,6 +113,16 @@ function unsupported(english: string, block: string): string[] {
   return [...new Set([...numbers, ...currencies])];
 }
 
+const NEGATION = /[没沒不未无無别別]|ไม่|\b(?:tidak|tak|belum|bukan|jangan|không|chưa|not|no|never|cannot|without|unable)\b|n['’]t\b/iu;
+const ENGLISH_NEGATION = /\b(?:not|no|none|never|cannot|without|unable|nobody|nothing|neither|nor|fail\w*|refus\w*|un\w{4,}|dis\w{4,}|in(?:valid|complete|correct)\w*)\b|n['’]t\b/i;
+const ENGLISH = /\b(?:the|and|is|was|were|are|to|in|of|for|at|on|it|he|she|they|has|have|with|but|still)\b/gi;
+const MALAY = /\b(?:yang|dan|tidak|tak|sudah|dah|belum|kamar|bilik|tamu|tetamu|dari|untuk|dengan|minta|rusak|rosak|ada|saya)\b/gi;
+const MAX_ENTRIES = 10;
+
+function looksEnglish(text: string): boolean {
+  return (text.match(ENGLISH)?.length ?? 0) >= Math.max(2, text.split(/\s+/).length * 0.15) && !FOREIGN_SCRIPT.test(text) && (text.match(MALAY)?.length ?? 0) < 2;
+}
+
 const FOREIGN_SCRIPT = /[^\P{L}\p{Script=Latin}]/u;
 
 function verifyEntry(raw: unknown, block: ProseBlock): { draft: Draft; problems: Problem[] } {
@@ -132,20 +143,40 @@ function verifyEntry(raw: unknown, block: ProseBlock): { draft: Draft; problems:
   if (entry.guest && !guest) fail('guest_not_in_block', `guest ${JSON.stringify(entry.guest)} is not in the block; copy the name as written or use null`);
   const invented = unsupported([entry.translated ? entry.english : '', ...entry.problems].join('\n'), block.text);
   if (invented.length > 0) fail('number_not_in_block', `english or problems contain ${invented.join(', ')}, which the block does not; keep numbers and currencies as written`);
-  if (!entry.translated && FOREIGN_SCRIPT.test(entry.quote)) fail('not_translated', 'the quote is not entirely in English; translate all of it and set translated to true');
+  // English needs no translation, so a "translated" English quote can only be a rewrite; the quote itself is used.
+  const translated = entry.translated && !looksEnglish(entry.quote);
+  if (translated && NEGATION.test(entry.quote) && !ENGLISH_NEGATION.test(entry.english)) fail('negation_lost', 'the quote contains a negation that the english text does not express');
+  if (translated && entry.english.length > entry.quote.length * 8 + 200) fail('translation_too_long', 'english is far longer than the quote; translate only what is written');
+  if (!entry.translated && (FOREIGN_SCRIPT.test(entry.quote) || (entry.quote.match(MALAY)?.length ?? 0) >= 2)) fail('not_translated', 'the quote is not entirely in English; translate all of it and set translated to true');
 
   if (!quote || problems.length > 0) return { draft: { ...verbatim(quote ?? block.text), rooms, guest }, problems };
-  const { topic, status, translated } = entry;
+  const { topic, status } = entry;
   return { draft: { quote, topic, rooms, guest, status, english: translated ? entry.english : quote, translated, flags: entry.problems }, problems };
 }
 
 const verbatim = (quote: string): Draft =>
   ({ quote, topic: 'other', rooms: [], guest: null, status: 'open', english: quote, translated: false, flags: [UNVERIFIED_FLAG] });
 
+/** Text that names a room, an amount or a known kind of issue, or is simply long, is not small talk. */
+function isSubstantive(text: string): boolean {
+  return /\d{3}/.test(text) || topicInText(text) !== null || text.split(/\s+/).length > 25 || (text.match(/[^\P{L}\p{Script=Latin}]/gu)?.length ?? 0) > 20;
+}
+
+function uncovered(text: string, quotes: string[]): string[] {
+  let rest = [text];
+  for (const quote of quotes) rest = rest.flatMap((part) => part.split(quote));
+  return rest.map((part) => part.trim()).filter((part) => part !== '');
+}
+
 function verifyBlock(reply: Reply, id: string, block: ProseBlock): Verdict {
   const answers = reply.blocks.filter((answer) => answer.id === id);
-  const checked = answers.flatMap((answer) => answer.entries).map((entry) => verifyEntry(entry, block));
+  const raw = answers.flatMap((answer) => answer.entries);
+  if (raw.length > MAX_ENTRIES) return { drafts: [verbatim(block.text)], ignored: null, problems: [{ code: 'too_many_entries', detail: `more than ${MAX_ENTRIES} entries for one block` }] };
+  const checked = raw.map((entry) => verifyEntry(entry, block));
   if (checked.length > 0) {
+    for (const piece of uncovered(block.text, checked.map(({ draft }) => draft.quote)).filter(isSubstantive)) {
+      checked.push({ draft: verbatim(piece), problems: [{ code: 'text_not_covered', detail: `no quote covers ${JSON.stringify(piece)}` }] });
+    }
     const seen = new Set<string>();
     const drafts = checked.map(({ draft }) => draft).filter((draft) => {
       const key = JSON.stringify(draft);
@@ -154,10 +185,10 @@ function verifyBlock(reply: Reply, id: string, block: ProseBlock): Verdict {
     return { drafts, ignored: null, problems: checked.flatMap(({ problems }) => problems) };
   }
   const ignored = answers.find((answer) => answer.ignored?.trim())?.ignored?.trim() ?? null;
-  if (ignored && unsupported(ignored, block.text).length === 0) return { drafts: [], ignored, problems: [] };
+  if (ignored && !isSubstantive(block.text) && unsupported(ignored, block.text).length === 0) return { drafts: [], ignored, problems: [] };
   return {
     drafts: [verbatim(block.text)], ignored: null,
-    problems: [{ code: 'block_not_answered', detail: 'no entries and no usable reason in "ignored"' }],
+    problems: [{ code: 'block_not_answered', detail: 'no entries, and it is not small talk' }],
   };
 }
 

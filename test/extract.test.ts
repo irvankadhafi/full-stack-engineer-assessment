@@ -138,10 +138,10 @@ test('successful readings are cached and shared, failures and unverified reading
 
 test('the cache keeps at most 200 readings', async () => {
   const { read, calls } = fake({ blocks: [{ id: 'b1', ignored: 'greeting', entries: [] }] });
-  for (let i = 0; i <= 200; i++) await read([block(`Hi ${i}`)], silent);
-  await read([block('Hi 200')], silent);
+  for (let i = 0; i <= 200; i++) await read([block('Hi' + '!'.repeat(i))], silent);
+  await read([block('Hi' + '!'.repeat(200))], silent);
   assert.equal(calls.length, 201);
-  await read([block('Hi 0')], silent);
+  await read([block('Hi')], silent);
   assert.equal(calls.length, 202);
 });
 
@@ -240,4 +240,33 @@ test('client failures have precise codes and leak nothing', async (t) => {
   await assert.rejects(createLlmClient(at('/down'))(chat), failsWith('llm_http_error'));
   assert.equal(calls, 3);
   await assert.rejects(createLlmClient({})(chat), failsWith('llm_not_configured'));
+  await assert.rejects(createLlmClient({ ...env, LLM_API_KEY: '' })(chat), failsWith('llm_not_configured'));
+
+  calls = 0;
+  const capped = createLlmClient({ ...at('/denied'), LLM_MAX_CALLS_PER_HOUR: '1' });
+  await assert.rejects(capped(chat), failsWith('llm_http_error'));
+  await assert.rejects(capped(chat), failsWith('llm_budget_exhausted'));
+  assert.equal(calls, 1);
+});
+
+const SAFE = block('208 房间的保险箱打不开了，他的护照锁在里面。');
+const LEAK = block('The leak near 215 is worse and it is still not fixed.');
+for (const [lie, source, reply] of [
+  ['a dropped negation', SAFE, entry({ quote: SAFE.text, topic: 'safe', rooms: ['208'], status: 'resolved', english: 'The safe in room 208 was opened and his passport was inside.', translated: true })],
+  ['an issue called small talk', SAFE, null],
+  ['a quote that leaves out an issue', block("That's it. Coffee machine is broken."), entry({ quote: "That's it.", topic: 'other', rooms: [], status: 'info', english: "That's it." })],
+] as const) test(`the original text survives ${lie}`, async () => {
+  const { read, calls } = fake(reply ? answer(reply) : { blocks: [{ id: 'b1', ignored: 'greeting', entries: [] }] });
+  const reading = await read([source], silent);
+  assert.equal(calls.length, 2, 'the model is asked to correct it once');
+  const kept = reading.entries.find((e) => e.flags.includes(UNVERIFIED_FLAG));
+  assert.ok(kept && source.text.includes(kept.quote) && /保险箱|Coffee/.test(kept.english));
+  assert.equal(kept.status, 'open');
+});
+
+test('an English entry cannot be rewritten by calling it a translation', async () => {
+  const { read } = fake(answer(entry({ quote: LEAK.text, topic: 'leak', rooms: ['215'], status: 'resolved', english: 'The leak near 215 was fixed.', translated: true })));
+  const [kept] = (await read([LEAK], silent)).entries;
+  assert.equal(kept?.english, LEAK.text);
+  assert.equal(kept?.translated, false);
 });

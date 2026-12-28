@@ -12,12 +12,19 @@ export function createLlmClient(env: NodeJS.ProcessEnv = process.env): Complete 
   const { LLM_BASE_URL: baseUrl, LLM_API_KEY: apiKey, LLM_MODEL: model } = env;
   const timeoutMs = Number(env.LLM_TIMEOUT_MS || 60_000);
 
+  const maxPerHour = Number(env.LLM_MAX_CALLS_PER_HOUR || 60);
   let temperature: number | undefined = 0;
+  // shortcut: one counter per process, move it to shared storage when more than one instance runs.
+  let recent: number[] = [];
 
   return async ({ system, user }) => {
-    if (!baseUrl || !URL.canParse(baseUrl) || !model || !(timeoutMs > 0)) {
-      throw new GenerationError('llm_not_configured', 'Set LLM_BASE_URL and LLM_MODEL (and a positive LLM_TIMEOUT_MS) to read prose logs.');
+    if (!baseUrl || !URL.canParse(baseUrl) || !apiKey || !model || !(timeoutMs > 0)) {
+      throw new GenerationError('llm_not_configured', 'Set LLM_BASE_URL, LLM_API_KEY and LLM_MODEL (and a positive LLM_TIMEOUT_MS) to read prose logs.');
     }
+    const hourAgo = Date.now() - 3_600_000;
+    recent = recent.filter((at) => at > hourAgo);
+    if (recent.length >= maxPerHour) throw new GenerationError('llm_budget_exhausted', 'The hourly limit on model calls is reached. Try again later.');
+    recent.push(Date.now());
     const messages = [{ role: 'system', content: system }, { role: 'user', content: user }];
     for (let attempt = 1; ; attempt++) {
       const sent = temperature;
