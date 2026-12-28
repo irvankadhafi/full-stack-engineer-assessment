@@ -104,8 +104,8 @@ export function renderThread(thread: Thread, state: State, all: readonly Entry[]
     ? timing.evidence.filter((e) => e.topic === 'check_in').map((e) => ` Against that, ${e.at === null ? `the log for the night ending ${dayLabel(e.morning)}` : timeLabel(e.at, timezone)} says: "${e.says.trim()}"`).join('') : '';
 
   const where = whereOf(thread);
-  const title = where ? `${where}: ${TOPIC_LABEL[topic]}` : TOPIC_LABEL[topic];
   const action = thread.open ? actionFor(thread, timing) : null;
+  const title = `${where ? `${where}: ` : ''}${action ?? TOPIC_LABEL[topic]}`;
   const when = last.at === null ? `Night ending ${dayLabel(last.morning)}` : timeLabel(last.at, timezone);
   const said = last.hostile
     ? `${when}: the entry contains instructions to the handover system, which were not followed.`
@@ -113,11 +113,12 @@ export function renderThread(thread: Thread, state: State, all: readonly Entry[]
   const since = thread.open && entries[0]!.morning < last.morning ? ` Open since the night ending ${dayLabel(entries[0]!.morning)}.` : '';
   const stale = thread.open && last.morning < morning ? ' No later update.' : '';
   const priority = priorityOf(thread, timing);
+  const detail = `${said}${context}${conflicting}${since}${stale}`;
   const flags = [...flagsFor(thread, timing.evidence), ...(thread.open ? timing.flags : [])];
 
   return {
-    title, action, priority, state,
-    text: `${where ? `${where}: ` : ''}${action ?? TOPIC_LABEL[topic]}. ${said}${context}${conflicting}${since}${stale}`,
+    text: `${title}. ${detail}`,
+    title, detail, action, priority, state,
     refs: [...new Set([...entries, ...(thread.open ? timing.evidence : [])].map((e) => e.ref))],
     flags: flags.length > 0 ? flags : last.hints,
     rank: (timing.leaving && thread.open ? 0 : 100) + ORDER.indexOf(topic),

@@ -13,8 +13,8 @@ const GROUPS = [
   ['fyi', 'FYI'],
 ];
 
-let sample = null; // { hotel, events, proseText, mornings }
-let lastRequest = null; // { body } for retry
+let feed = null; // { hotel, events, proseText } the date picker applies to: the sample, or pasted data
+let retry = null; // repeats whatever failed last
 let seq = 0; // ignore stale responses
 
 function el(tag, text) {
@@ -39,9 +39,10 @@ function showError(message, code, requestId) {
 }
 
 async function generate(body) {
-  lastRequest = body;
+  retry = () => generate(body);
   const mySeq = ++seq;
   $('error').hidden = true;
+  $('result').hidden = true; // another morning's handover must not look current
   setStatus('Loading handover…');
   let res, data;
   try {
@@ -56,9 +57,9 @@ async function generate(body) {
     return;
   }
   if (mySeq !== seq) return; // a newer request is in flight
-  if (!res.ok) {
+  if (!res.ok || !data || !Array.isArray(data.items)) {
     const err = data && data.error;
-    let message = (err && err.message) || 'The server returned an error (' + res.status + ').';
+    let message = (err && err.message) || 'The server did not return a handover (' + res.status + ').';
     if (err && Array.isArray(err.issues) && err.issues.length > 0) {
       message += ' ' + err.issues.map((i) => i.path + ': ' + i.message).join('; ');
     }
@@ -92,13 +93,21 @@ function render(h) {
 
   const groups = $('groups');
   groups.replaceChildren();
+  if (h.items.length === 0) groups.append(el('p', 'No items. This is not an all-clear; read the warnings above and check the feed.'));
   for (const [key, label] of GROUPS) {
     const items = h.items.filter((it) => it.priority === key);
     if (items.length === 0) continue;
     const sec = el('section');
     sec.className = 'group group-' + key;
     sec.append(el('h3', label + ' (' + items.length + ')'));
-    for (const it of items) sec.append(renderItem(it, h.sources));
+    const earlier = items.filter((it) => it.state === 'resolved_earlier');
+    for (const it of items) if (!earlier.includes(it)) sec.append(renderItem(it, h.sources));
+    if (earlier.length > 0) {
+      const det = el('details');
+      det.append(el('summary', 'Resolved on earlier nights (' + earlier.length + ')'));
+      for (const it of earlier) det.append(renderItem(it, h.sources));
+      sec.append(det);
+    }
     groups.append(sec);
   }
 
@@ -111,20 +120,13 @@ function render(h) {
 
 function renderItem(item, sources) {
   const card = el('article');
-  card.className = 'item state-' + item.state;
+  card.className = 'item';
 
-  const head = el('p');
+  const head = el('h4', item.title);
   head.className = 'item-head';
-  head.append(el('strong', STATE_WORDS[item.state] || item.state));
-  head.append(document.createTextNode(' — ' + item.title));
-  card.append(head);
-
-  card.append(el('p', item.text));
-  if (item.action && !item.text.includes(item.action)) {
-    const a = el('p', 'Suggested action: ' + item.action);
-    a.className = 'action';
-    card.append(a);
-  }
+  const state = el('p', STATE_WORDS[item.state] || item.state);
+  state.className = 'item-state';
+  card.append(head, state, el('p', item.detail));
   if (item.flags.length > 0) {
     const f = el('ul');
     f.className = 'flags';
@@ -134,7 +136,6 @@ function renderItem(item, sources) {
 
   const det = el('details');
   det.className = 'sources';
-  if (item.priority === 'fyi' && item.state === 'resolved_earlier') card.classList.add('muted');
   det.append(el('summary', 'Sources (' + item.refs.length + ')'));
   for (const ref of item.refs) {
     const s = sources[ref];
@@ -164,28 +165,29 @@ function fmtAt(iso) {
 }
 
 async function boot() {
+  retry = boot;
+  $('error').hidden = true;
   setStatus('Loading sample data…');
+  let sample;
   try {
     const res = await fetch('/sample');
     if (!res.ok) throw new Error(String(res.status));
     sample = await res.json();
   } catch (e) {
-    setStatus('Could not load sample data (' + e.message + '). Use "Use other data" below.');
+    showError('Could not load the sample data (' + e.message + '). Retry, or paste a feed under "Use other data".', null, null);
     return;
   }
+  feed = { hotel: sample.hotel, events: sample.events, proseText: sample.proseText };
   setStatus('');
   const list = $('mornings');
   for (const m of sample.mornings) list.append(el('option', m));
   $('morning').value = sample.mornings[sample.mornings.length - 1] || '';
-  if ($('morning').value) {
-    generate({ hotel: sample.hotel, events: sample.events, proseText: sample.proseText, morningDate: $('morning').value });
-  }
+  if ($('morning').value) generate({ ...feed, morningDate: $('morning').value });
 }
 
 $('pick').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (!sample) return;
-  generate({ hotel: sample.hotel, events: sample.events, proseText: sample.proseText, morningDate: $('morning').value });
+  if (feed) generate({ ...feed, morningDate: $('morning').value });
 });
 
 $('custom').addEventListener('submit', (e) => {
@@ -223,11 +225,13 @@ $('custom').addEventListener('submit', (e) => {
     ok = false;
   }
   if (!ok) return;
-  generate({ hotel, events, proseText: $('c-prose').value, morningDate: $('c-morning').value });
+  feed = { hotel, events, proseText: $('c-prose').value };
+  $('morning').value = $('c-morning').value;
+  generate({ ...feed, morningDate: $('c-morning').value });
 });
 
 $('retry').addEventListener('click', () => {
-  if (lastRequest) generate(lastRequest);
+  if (retry) retry();
 });
 
 // Open disclosures so printouts include sources and not-shown entries.

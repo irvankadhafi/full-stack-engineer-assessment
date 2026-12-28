@@ -61,9 +61,8 @@ button { cursor: pointer; background: var(--surface); }
 .group-act .item { border-left-color: #b00020; }
 .group-pending .item { border-left-color: #8a6d00; }
 .group-fyi .item { border-left-color: #2e6b2e; }
-.item.muted { opacity: 0.85; }
-.item-head { margin: 0 0 0.3rem; }
-.action { font-weight: 600; }
+.item-head { margin: 0; font-size: 1.05rem; }
+.item-state { margin: 0 0 0.3rem; color: var(--muted); font-size: 0.9rem; }
 .flags { color: var(--fg); }
 .flags li { font-style: italic; }
 
