@@ -194,3 +194,13 @@ test('reports every problem at once with path and message', () => {
   );
   for (const issue of issues) assert.ok(issue.message.length > 0);
 });
+
+test('rejects input far beyond a real feed and treats blank fields as not recorded', () => {
+  const body = valid();
+  const event = body.events[0]!;
+  assert.deepEqual(pathsOf({ ...body, events: Array(2_001).fill(event) }), ['events']);
+  assert.deepEqual(pathsOf({ ...body, proseText: 'x'.repeat(60_001) }), ['proseText']);
+  assert.deepEqual(pathsOf({ ...body, events: [{ ...event, description: 'x'.repeat(10_001) }] }), ['events[0].description']);
+  const blank = parseRequest({ ...body, events: [{ ...event, room: '', guest: '  ' }] }).events[0]!;
+  assert.deepEqual([blank.room, blank.guest], [null, null]);
+});
