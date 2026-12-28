@@ -57,12 +57,12 @@ async function generate(body) {
   }
   if (mySeq !== seq) return; // a newer request is in flight
   if (!res.ok) {
-    const code = data && (data.code || data.error);
-    showError(
-      (data && data.message) || 'The server returned an error (' + res.status + ').',
-      code || String(res.status),
-      data && data.requestId
-    );
+    const err = data && data.error;
+    let message = (err && err.message) || 'The server returned an error (' + res.status + ').';
+    if (err && Array.isArray(err.issues) && err.issues.length > 0) {
+      message += ' ' + err.issues.map((i) => i.path + ': ' + i.message).join('; ');
+    }
+    showError(message, (err && err.code) || String(res.status), err && err.requestId);
     return;
   }
   render(data);
