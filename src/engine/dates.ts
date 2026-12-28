@@ -15,7 +15,7 @@ export interface Timing {
 }
 
 const LEAVING = /\bcheck(?:s|ing|ed)?[- ]?out\b|\bleav(?:e|es|ing)\b|\bdepart\w*|\bflight\b|\bplane\b/i;
-const SCHEDULED = /\b(?:scheduled(?: for)?|due|by|until|through|on|checkout|coming)\s+(?:on\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b(?!['’]s)/gi;
+const SCHEDULED = /\b(?:scheduled(?: for| on)?|due|by|until|through|checkout|coming)\s+(?:on\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b(?!['’]s)/gi;
 const STAY = /\bstay(?:ing)?\b.{0,12}?\b(\d{1,2}) nights?\b/i;
 const HOURS_FROM_CHECK_IN = /\b(\d{1,3})[- ]?h(?:ou)?rs?\b.{0,20}?\bcheck[- ]?in\b/i;
 
@@ -38,7 +38,7 @@ export function timingOf(thread: Thread, all: readonly Entry[], morning: string,
   const rooms = thread.entries.flatMap((e) => e.rooms);
   const guest = thread.entries.find((e) => e.guest !== null)?.guest ?? null;
 
-  const stay = all.findLast((e) => STAY.test(e.says) && e.topic !== 'guest_message' && e.room !== null && sharesRoom(rooms, e.rooms)
+  const stay = all.some((e) => /\bextend/i.test(e.says) && sharesRoom(rooms, e.rooms)) ? undefined : all.findLast((e) => STAY.test(e.says) && e.topic !== 'guest_message' && e.room !== null && sharesRoom(rooms, e.rooms)
     && guest !== null && e.guest !== null && sameGuest(guest, e.guest) && stayEnd(e) >= thread.entries[0]!.morning);
   const nights = stay ? Number(STAY.exec(stay.says)![1]) : 0;
   const stayEnds = stay ? stayEnd(stay) : null;
@@ -49,7 +49,7 @@ export function timingOf(thread: Thread, all: readonly Entry[], morning: string,
     const sentence = entry.says.split(/(?<=[.!?])\s+/).find((s) => /\btomorrow\b/i.test(s));
     if (!sentence) continue;
     const days = tomorrowOf(entry, timezone);
-    const isLeaving = LEAVING.test(sentence);
+    const isLeaving = LEAVING.test(sentence) && !/(?:\bnot|n['’]t)\s+(?:be\s+)?(?:leav|check|depart)|\bextend/i.test(sentence);
     if (isLeaving) stated = days;
     if (days.length > 1) {
       const written = entry.at === null ? `on the night ending ${dayLabel(entry.morning)}` : `at ${timeLabel(entry.at, timezone)}`;
@@ -96,5 +96,12 @@ function deadline(thread: Thread, all: readonly Entry[], morning: string, timezo
     timing.flags.push(`Worked out: room ${room} checked in ${timeLabel(checkIn.at!, timezone)}, so its ${hours}-hour deadline ${due <= end ? 'passed' : 'is'} ${timeLabel(due, timezone)}.`);
     timing.evidence.push(checkIn);
   }
-  if (unknown.length > 0) timing.flags.push(`Check-in time is not logged for room${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}, so the ${hours}-hour deadline cannot be confirmed.`);
+  if (unknown.length > 0) timing.flags.push(`No check-in before the first report was found for room${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}, so the ${hours}-hour deadline cannot be confirmed.`);
+  for (const room of unknown) {
+    const reported = thread.entries.find((e) => sharesRoom(e.rooms, [room]))!;
+    const later = all.find((e) => e.topic === 'check_in' && e.sortAt > reported.sortAt && sharesRoom(e.rooms, [room]));
+    if (!later) continue;
+    timing.flags.push(`Room ${room} has another check-in on the night ending ${dayLabel(later.morning)}; the entries do not say whose passport is outstanding.`);
+    timing.evidence.push(later);
+  }
 }

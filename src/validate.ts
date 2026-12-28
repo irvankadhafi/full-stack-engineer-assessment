@@ -37,32 +37,38 @@ function isTimestamp(value: string): boolean {
     && isOffset(offset!);
 }
 
+/** Far above any real feed; they bound the work and model cost of one request. */
+const MAX = { events: 2_000, prose: 60_000, text: 10_000, name: 200 };
+const name = z.string().min(1, 'must not be empty').max(MAX.name);
+
 const nullableString = z
   .string()
+  .max(MAX.name)
   .nullable()
   .optional()
-  .transform((value) => value ?? null);
+  // An empty field means "not recorded", which is what null means to the engine.
+  .transform((value) => value?.trim() ? value : null);
 
 const eventSchema = z.object({
-  id: z.string().min(1, 'must not be empty'),
+  id: name,
   timestamp: z.string().refine(isTimestamp, 'must be an ISO 8601 timestamp with an explicit offset or Z'),
-  type: z.string().min(1, 'must not be empty'),
+  type: name,
   room: nullableString,
   guest: nullableString,
-  description: z.string(),
+  description: z.string().max(MAX.text),
   status: nullableString,
 });
 
 const hotelSchema = z.object({
-  id: z.string().min(1, 'must not be empty'),
-  name: z.string().min(1, 'must not be empty'),
+  id: name,
+  name,
   timezone: z.string().refine(isOffset, 'must be Z or ±HH:MM within ±14:00'),
 });
 
 const requestSchema = z.object({
   hotel: hotelSchema,
-  events: z.array(eventSchema),
-  proseText: z.string(),
+  events: z.array(eventSchema).max(MAX.events),
+  proseText: z.string().max(MAX.prose),
   morningDate: z.string().refine(isMorningDate, 'must be a real calendar date in YYYY-MM-DD format'),
 });
 
