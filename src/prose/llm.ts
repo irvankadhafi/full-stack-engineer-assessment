@@ -12,19 +12,27 @@ export function createLlmClient(env: NodeJS.ProcessEnv = process.env): Complete 
   const { LLM_BASE_URL: baseUrl, LLM_API_KEY: apiKey, LLM_MODEL: model } = env;
   const timeoutMs = Number(env.LLM_TIMEOUT_MS || 60_000);
 
+  let temperature: number | undefined = 0;
+
   return async ({ system, user }) => {
     if (!baseUrl || !URL.canParse(baseUrl) || !model || !(timeoutMs > 0)) {
       throw new GenerationError('llm_not_configured', 'Set LLM_BASE_URL and LLM_MODEL (and a positive LLM_TIMEOUT_MS) to read prose logs.');
     }
     const messages = [{ role: 'system', content: system }, { role: 'user', content: user }];
-    const request = {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...(apiKey && { authorization: `Bearer ${apiKey}` }) },
-      body: JSON.stringify({ model, messages, temperature: 0, stream: false, response_format: { type: 'json_object' } }),
-    };
     for (let attempt = 1; ; attempt++) {
-      const result = await send(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, request, timeoutMs);
+      const sent = temperature;
+      const result = await send(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(apiKey && { authorization: `Bearer ${apiKey}` }) },
+        body: JSON.stringify({ model, messages, temperature: sent, stream: false, response_format: { type: 'json_object' } }),
+      }, timeoutMs);
       if ('content' in result) return { text: result.content, model };
+      if (result.rejectsTemperature && sent !== undefined) {
+        // Some models only accept their default temperature. Remembered, and not counted as the one retry.
+        temperature = undefined;
+        attempt--;
+        continue;
+      }
       if (!result.retryable || attempt === 2) throw new GenerationError('llm_http_error', `The model request failed: ${result.reason}${attempt === 2 ? ', twice' : ''}.`);
       await sleep(RETRY_DELAY_MS);
     }
@@ -32,13 +40,14 @@ export function createLlmClient(env: NodeJS.ProcessEnv = process.env): Complete 
 }
 
 // Errors carry no response body and no `cause`: either could echo the prose or the key.
-async function send(url: string, request: RequestInit, timeoutMs: number): Promise<{ content: string } | { reason: string; retryable: boolean }> {
+async function send(url: string, request: RequestInit, timeoutMs: number): Promise<{ content: string } | { reason: string; retryable: boolean; rejectsTemperature?: boolean }> {
   let body: string;
   try {
     const response = await fetch(url, { ...request, signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) {
-      await response.body?.cancel();
-      return { reason: `HTTP ${response.status}`, retryable: response.status === 429 || response.status >= 500 };
+      const rejectsTemperature = response.status === 400 && /temperature/i.test(await response.text());
+      if (!response.bodyUsed) await response.body?.cancel();
+      return { reason: `HTTP ${response.status}`, retryable: response.status === 429 || response.status >= 500, rejectsTemperature };
     }
     body = await response.text();
   } catch (error) {
