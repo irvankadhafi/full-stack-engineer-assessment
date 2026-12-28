@@ -1,14 +1,58 @@
-# Full Stack Engineer Technical Assessment
+# Night-shift handover
 
-Build a reliable night-shift handover service from structured events and free-text hotel logs.
-Include a simple browser view to select a morning and inspect the evidence behind each item.
+Turns a hotel's night events and free-text logs into the handover the morning manager reads at 07:00: what to act on, what is pending, what is for information. Every line links to the entry it came from.
 
-Start with [BRIEF.md](BRIEF.md). Allow about two hours of focused work.
+The assignment is in [BRIEF.md](BRIEF.md). Design decisions and limits are in [DECISIONS.md](DECISIONS.md). Rules for people and AI agents working on the code are in [AGENTS.md](AGENTS.md).
 
-The sample inputs are:
+## Run it
 
-- [data/events.json](data/events.json) — structured front-desk events.
-- [data/night-logs.md](data/night-logs.md) — the relief staff's free-text night log.
+Requires Node 22 or later.
 
-Send the deliverables listed in the brief to **hr@vouch-technologies.com**.
-If you received an invitation, follow any additional instructions in that email.
+```sh
+npm install
+cp .env.example .env      # set LLM_API_KEY
+npm run dev               # http://localhost:3000
+```
+
+The model is used only to read `proseText`. Any OpenAI-compatible endpoint works. Without a key, requests that contain events only still work, and requests with prose fail with a 502.
+
+```sh
+npm run check             # types
+npm test                  # offline, no key needed
+npm run build && npm start
+docker build -t night-handover . && docker run -p 3000:3000 --env-file .env night-handover
+```
+
+## API
+
+`POST /handover` takes `hotel`, `events`, `proseText` and `morningDate`. This sends the sample data for 30 May:
+
+```sh
+jq -n --slurpfile d data/events.json --rawfile p data/night-logs.md \
+  '{hotel: $d[0].hotel, events: $d[0].events, proseText: $p, morningDate: "2026-05-30"}' |
+curl -sS -X POST http://localhost:3000/handover -H 'content-type: application/json' --data-binary @-
+```
+
+| Status | Meaning |
+|---|---|
+| 200 | A handover. Read `warnings` too: an empty feed gives a 200 with a warning, never an all-clear. |
+| 4xx | The request is invalid. `error.issues` lists each problem and its path. |
+| 502 | The handover could not be generated, for example because the model failed. There are no `items`. |
+
+Besides the required fields, each item has `title`, `action` and `flags`, and the response has `shift`, `coverage` (entries left out, and why) and `requestId`.
+
+Other routes: `GET /` (browser view), `GET /sample` (the sample feed it loads), `GET /healthz`.
+
+## Debugging a bad handover
+
+Logs are JSON lines. Take `requestId` from the response or the browser view and search for it. `handover.done` has the hotel, the morning, item counts by state and priority, and the flagged source IDs. `handover.failed` has the stage and the error code. Guest names and log text are not written to the logs.
+
+## Layout
+
+| Path | Role |
+|---|---|
+| `src/prose/` | Splits the log into dated blocks, has the model label them, verifies every label |
+| `src/engine/` | Links entries into threads, decides state and priority, writes the text. No model, no I/O |
+| `src/app.ts`, `src/validate.ts` | HTTP, validation, logging |
+| `public/` | Browser view, plain HTML and JavaScript |
+| `test/acceptance.test.ts` | Expected handovers for 28, 29 and 30 May, plus unseen feeds |
