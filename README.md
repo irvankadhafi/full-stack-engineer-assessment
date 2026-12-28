@@ -4,6 +4,22 @@ Turns a hotel's night events and free-text logs into the handover the morning ma
 
 The assignment is in [BRIEF.md](BRIEF.md). Design decisions and limits are in [DECISIONS.md](DECISIONS.md). Rules for people and AI agents working on the code are in [AGENTS.md](AGENTS.md).
 
+## Try it
+
+- Browser view: <https://vouch.irvankdhf.com>
+- API: `POST https://vouch.irvankdhf.com/handover`
+
+From the root of this repository, with the sample data for 30 May:
+
+```sh
+jq -n --slurpfile d data/events.json --rawfile p data/night-logs.md \
+  '{hotel: $d[0].hotel, events: $d[0].events, proseText: $p, morningDate: "2026-05-30"}' |
+curl -sS -X POST https://vouch.irvankdhf.com/handover -H 'content-type: application/json' --data-binary @- |
+jq -r '.items[] | "[\(.priority)] \(.text)"'
+```
+
+The first request with a new log takes 15 to 40 seconds, because a model reads it. Repeated requests are cached.
+
 ## Run it
 
 Requires Node 22 or later.
@@ -20,7 +36,7 @@ The model is used only to read `proseText`. Model calls are capped per hour (`LL
 npm run check             # types
 npm test                  # offline, no key needed
 npm run build && npm start
-docker build -t night-handover . && docker run -p 3000:3000 --env-file .env night-handover
+docker compose up -d --build   # port 3000 on localhost
 ```
 
 ## API
