@@ -27,6 +27,11 @@ function setStatus(msg) {
   $('status').textContent = msg;
 }
 
+function setBusy(busy) {
+  for (const b of document.querySelectorAll('form button')) b.disabled = busy;
+  $('status').setAttribute('aria-busy', String(busy));
+}
+
 function showError(message, code, requestId) {
   $('result').hidden = true;
   $('error').hidden = false;
@@ -35,7 +40,9 @@ function showError(message, code, requestId) {
   if (code) bits.push('Code: ' + code);
   if (requestId) bits.push('Request: ' + requestId);
   $('error-meta').textContent = bits.join(' · ');
-  setStatus('Failed.');
+  setBusy(false);
+  setStatus('');
+  $('retry').focus();
 }
 
 async function generate(body) {
@@ -43,7 +50,8 @@ async function generate(body) {
   const mySeq = ++seq;
   $('error').hidden = true;
   $('result').hidden = true; // another morning's handover must not look current
-  setStatus('Loading handover…');
+  setBusy(true);
+  setStatus('Loading handover… Reading a free-text log can take up to a minute.');
   let res, data;
   try {
     res = await fetch('/handover', {
@@ -67,6 +75,7 @@ async function generate(body) {
     return;
   }
   render(data);
+  setBusy(false);
   setStatus('Handover for ' + data.morningDate + ' loaded.');
 }
 
@@ -93,6 +102,7 @@ function render(h) {
 
   const groups = $('groups');
   groups.replaceChildren();
+  if (h.items.some((it) => it.priority !== 'fyi')) groups.append(renderGlance(h.items));
   if (h.items.length === 0) groups.append(el('p', 'No items. This is not an all-clear; read the warnings above and check the feed.'));
   for (const [key, label] of GROUPS) {
     const items = h.items.filter((it) => it.priority === key);
@@ -101,7 +111,7 @@ function render(h) {
     sec.className = 'group group-' + key;
     sec.append(el('h3', label + ' (' + items.length + ')'));
     const earlier = items.filter((it) => it.state === 'resolved_earlier');
-    for (const it of items) if (!earlier.includes(it)) sec.append(renderItem(it, h.sources));
+    for (const it of items) if (!earlier.includes(it)) sec.append(renderItem(it, h.sources, 'item-' + h.items.indexOf(it)));
     if (earlier.length > 0) {
       const det = el('details');
       det.append(el('summary', 'Resolved on earlier nights (' + earlier.length + ')'));
@@ -118,8 +128,29 @@ function render(h) {
   for (const n of h.coverage.notShown) nsList.append(el('li', n.ref + ' — ' + n.reason + (n.text ? ' — "' + n.text + '"' : '')));
 }
 
-function renderItem(item, sources) {
+// Every open headline on one screen; each links to its evidence below.
+function renderGlance(items) {
+  const nav = el('nav');
+  nav.className = 'glance';
+  nav.setAttribute('aria-label', 'At a glance');
+  for (const [key, label] of GROUPS.slice(0, 2)) {
+    const list = el('ul');
+    items.forEach((it, i) => {
+      if (it.priority !== key) return;
+      const link = el('a', it.title);
+      link.href = '#item-' + i;
+      const li = el('li');
+      li.append(link);
+      list.append(li);
+    });
+    if (list.children.length > 0) nav.append(el('h3', label), list);
+  }
+  return nav;
+}
+
+function renderItem(item, sources, id) {
   const card = el('article');
+  if (id) card.id = id;
   card.className = 'item';
 
   const head = el('h4', item.title);
@@ -227,7 +258,10 @@ $('custom').addEventListener('submit', (e) => {
     $('e-hotel').textContent = $('e-hotel').textContent || 'Hotel is required (or include it in the events JSON).';
     ok = false;
   }
-  if (!ok) return;
+  if (!ok) {
+    setStatus('Nothing was generated: correct the pasted data first.' + ($('result').hidden ? '' : ' The handover below is the previous one.'));
+    return;
+  }
   feed = { hotel, events, proseText: $('c-prose').value };
   $('morning').value = $('c-morning').value;
   generate({ ...feed, morningDate: $('c-morning').value });

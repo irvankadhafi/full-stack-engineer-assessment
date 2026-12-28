@@ -66,7 +66,12 @@ button { cursor: pointer; background: var(--surface); }
 .flags { color: var(--fg); }
 .flags li { font-style: italic; }
 
-.sources summary, #other summary, #notshown-sec summary { cursor: pointer; font-weight: 600; }
+.sources summary, #other summary, #notshown-sec summary { cursor: pointer; font-weight: 600; padding: 0.5rem 0; }
+.glance { border: 1px solid var(--border); border-radius: 4px; padding: 0 0.8rem 0.4rem; }
+.glance h3 { margin: 0.6rem 0 0.2rem; }
+.glance ul { margin: 0; padding-left: 1.2rem; }
+.glance li { padding: 0.2rem 0; }
+.glance a { color: var(--accent); }
 .source { border-top: 1px dashed var(--border); margin-top: 0.5rem; padding-top: 0.4rem; }
 .source p { margin: 0.2rem 0; color: var(--muted); font-size: 0.85rem; }
 .source pre {
@@ -84,7 +89,14 @@ button { cursor: pointer; background: var(--surface); }
 }
 #error { border: 2px solid #b00020; border-radius: 4px; padding: 0.75rem; }
 
+@media (prefers-color-scheme: dark) {
+  .group-act .item { border-left-color: #ff6b81; }
+  .group-pending .item { border-left-color: #d9b43a; }
+  .group-fyi .item { border-left-color: #6fbf73; }
+}
 @media print {
+  :root { --fg: #1a1a1a; --bg: #ffffff; --muted: #444444; --border: #888888; --surface: #ffffff; }
+  .glance a { color: inherit; text-decoration: none; }
   button, form, #other { display: none; }
   details { display: block; }
   details > * { display: block; }

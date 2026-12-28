@@ -14,7 +14,7 @@ import {
 } from './types.js';
 import { parseRequest } from './validate.js';
 
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 const STATIC_FILES: Record<string, { file: string; contentType: string }> = {
   '/': { file: 'index.html', contentType: 'text/html; charset=utf-8' },
@@ -47,7 +47,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   app.addHook('onRequest', async (request, reply) => {
-    reply.header('x-request-id', String(request.id));
+    reply.headers({ 'x-request-id': String(request.id), 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
   });
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
@@ -94,8 +94,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const content = await readFile(new URL(`../public/${entry.file}`, import.meta.url));
       return reply
         .header('Content-Type', entry.contentType)
-        .header('Content-Security-Policy', CSP)
-        .header('X-Content-Type-Options', 'nosniff')
         .send(content);
     });
   }
