@@ -22,7 +22,7 @@ The first request with a new log takes 15 to 40 seconds, because a model reads i
 
 ## Run it
 
-Requires Node 22 or later.
+Requires Node 22.9 or later.
 
 ```sh
 npm install
@@ -53,7 +53,7 @@ curl -sS -X POST http://localhost:3000/handover -H 'content-type: application/js
 |---|---|
 | 200 | A handover. Read `warnings` too: an empty feed gives a 200 with a warning, never an all-clear. |
 | 4xx | The request is invalid, or larger than any real feed (1 MB, 1,000 events, 50,000 characters of log). `error.issues` lists each invalid field and its path. |
-| 502 | The handover could not be generated, for example because the model failed. There are no `items`. |
+| 502 | The handover could not be generated, for example because the model failed or the hourly limit is reached. There are no `items`. |
 
 Besides the required fields, each item has `title`, `action` and `flags`, and the response has `shift`, `coverage` (entries left out, and why) and `requestId`.
 

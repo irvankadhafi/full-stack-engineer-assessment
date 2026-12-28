@@ -21,7 +21,7 @@ I chose this because reconciliation has to give the same answer every time and h
 2. Entries are read in time order and linked into threads. Two entries belong together when they share a topic and a room. Without a room, they must share wording that says which one is meant: "3rd floor" and "5th floor" are different leaks. For matters about a person, such as a deposit or a passport, different guests are kept apart.
 3. State comes from the thread: when it opened, whether it is open now, and which night closed it.
 
-The rule behind the details is that **wrongly closing an issue is worse than showing it once too often**. A "resolved" status is not enough. The text must state that something was finished ("repaired", "paid", "submitted"), and that statement must not be negated, temporary or a guess. An entry that names some of the rooms closes only those rooms. An undated entry closes nothing. If a log and an event from the same night disagree, the issue stays open with a flag.
+The rule behind the details is that **wrongly closing an issue is worse than showing it once too often**. A "resolved" status is not enough. The text must state that something was finished ("repaired", "paid", "submitted"), and that statement must not be negated, temporary, planned, a question or a guess. When an entry says two things ("stable, then dropped again"), the last one counts. An entry that names some of the rooms closes only those rooms. An undated entry closes nothing. If a log and an event from the same night disagree, the issue stays open with a flag.
 
 Sometimes a later entry looks like the outcome but does not clearly refer to the issue, such as "Guest paid SGD 100 cash" filed as a finance note. The item stays open, quotes that entry, and leaves the decision to the manager.
 
@@ -35,23 +35,25 @@ Sometimes a later entry looks like the outcome but does not clearly refer to the
 
 ### Stopping the model from inventing facts
 
-`src/prose/extract.ts` checks each answer. The quote must exist in the log block. Every room and guest must appear in that block. Every number and currency in the translation must appear in the original, and a negation in the original must survive. English text is never replaced by a "translation". Every block must be answered, and text that names a room or a known kind of issue cannot be skipped as small talk or left out of the quotes. A failed check goes back to the model once with the reason. If it fails again, the manager sees the original text with a flag, and none of the model's wording. If the model is unavailable, the request fails with a 502.
+`src/prose/extract.ts` checks each answer. The quote must exist in the log block. Every room and guest must appear in that block. Every number and currency in the translation must appear in the original, and a negation in the original must survive. English text is never replaced by a "translation". Every block must be answered, and text with a number, a hazard, a negation or a known kind of issue cannot be skipped as small talk or left out of the quotes. Anything else left out is listed under "Entries not shown". A failed check goes back to the model once with the reason. If it fails again, the manager sees the original text with a flag, and none of the model's wording. If the model is unavailable, the request fails with a 502.
 
-The model has no tools and cannot write to the manager in its own words: its notes are codes that map to fixed sentences. Its labels do influence state and priority, so a "resolved" label is held to the same rule as a staff status: the text has to confirm it. The guest note that tells the tool to report "all clear" and add a credit is shown as a message to review.
+The model has no tools and cannot write to the manager in its own words: its notes are codes that map to fixed sentences. Its labels do influence state and priority, so they are checked too. A topic the text does not mention is replaced, a "resolved" label needs text that confirms it, and a translation closes nothing when the original contains a negation. The guest note that tells the tool to report "all clear" and add a credit is shown as a message to review.
 
 ## Limits on unseen input
 
 - A translation can pass every check and still be wrong in meaning. The checks cover digits, rooms, currencies and lost negations. An amount written in words, or a name added to a translation, would get through.
-- Closing depends on English completion words. In a set of 71 ordinary fix notes, 53 closed the issue. Almost all the others stayed open with the later entry quoted beside them.
+- Closing depends on English wording, and wording has no end. Each review found new phrases that closed an issue wrongly: in the last one, 6 of 22 invented notes about unfinished work did. Those are fixed and tested, but others will exist. In a set of 71 ordinary fix notes, 52 closed the issue. Almost all the others stayed open with the later entry quoted beside them.
+- A log note counts as written after 07:00 only when it opens with the time ("08:15 Safe opened"). A later time in the middle of a sentence is not recognised.
+- If a client disconnects, the model call still finishes. Its result is cached, so a retry gets it at once, but it holds one of four slots for up to 45 seconds.
 - A log heading without a year takes the year closest to the requested morning.
 - Structured descriptions that are not in English get the topic "other" and may show as separate items instead of one thread.
 - An issue described in very different words on two nights can appear twice.
 - An entry logged during the day, between 07:00 and 23:00, counts towards the following night.
-- Readings vary a little. In seven readings of the sample log, three by DeepSeek V4.1 Flash (the deployed model) and four by GPT 6.2 Sol, every open issue had the same state, priority and action on all three mornings. FYI items differed twice: a background remark ("system was down") was once listed under "Entries not shown", and a routine check-in was once split in two. Translations also vary in wording. Verified readings are cached in memory, so a restart can change wording. Later nights are left out of the reading, so two mornings can be read separately.
+- Readings vary a little. In ten readings of the sample log, six by DeepSeek V4.1 Flash (the deployed model) and four by GPT 6.2 Sol, every open issue had the same state, priority and action on all three mornings. FYI items differed twice: a background remark ("system was down") was once listed under "Entries not shown", and a routine check-in was once split in two. Translations also vary in wording. Verified readings are cached in memory, so a restart can change wording. Later nights are left out of the reading, so two mornings can be read separately.
 
 ## Where AI helped most
 
-I worked with several models in separate roles. Claude Opus 5.6 wrote the contract, the engine and the prose reader. DeepSeek V4.1 Flash wrote the HTTP layer and Ember-1 the browser view. GPT-6.3 Astra wrote the acceptance tests from the brief and the data alone, without seeing the engine, and later reviewed the result. Claude Opus 5.6, Claude Sonnet 5.6, DeepSeek V4.1 Flash and Muse Ember 1.1 then audited correctness, security, conformance to the brief and the browser view. Keeping author and tester apart found the most problems.
+I worked with several models in separate roles. Claude Opus 5.6 wrote the contract, the engine and the prose reader. DeepSeek V4.1 Flash wrote the HTTP layer and Ember-1 the browser view. GPT-6.3 Astra wrote the acceptance tests from the brief and the data alone, without seeing the engine, and later reviewed the result. Claude Opus 5.6, Claude Sonnet 5.6, DeepSeek V4.1 Flash and Muse Ember 1.1 then audited correctness, security, conformance to the brief and the browser view, and GPT-6.3 Astra reviewed the whole repository again before submission. Keeping author and tester apart found the most problems.
 
 ### One AI claim I checked
 
@@ -62,6 +64,7 @@ The engine, written by Claude, treated `status: "resolved"` as proof that an iss
 - **Result:** 15 passed, 13 failed. The locked safe was reported as newly resolved. All three sample mornings passed, so the sample alone would not have shown it.
 - **First correction:** commit "fix: close an issue only on unambiguous evidence" added a list of negative words. All tests passed, but the claim was still wrong. A second audit tried 20 new entries that were marked resolved but not finished, and 19 of them closed the issue.
 - **Second correction:** commit "fix: close an issue only when the text says it is finished" reversed the rule, from looking for bad words to requiring a statement of completion. All 20 now stay open, and `test/closing.test.ts` keeps a selection of them.
+- **What I take from it:** a rule about wording is never proven, only tested further. A later review found six more phrases. That is why unclear cases stay open instead of closing.
 
 ## Hours 3 to 6
 
