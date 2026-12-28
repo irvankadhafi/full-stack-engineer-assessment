@@ -1,5 +1,5 @@
 import { UNVERIFIED_FLAG, type EntryStatus, type Handover, type HandoverRequest, type ProseReading, type Source, type Topic } from '../types.js';
-import { isGuess, statesDone, statesProblem } from './outcome.js';
+import { isGuess, statesDone, statesHazard, statesProblem } from './outcome.js';
 import { roomKey, roomLists } from './rooms.js';
 import { localIso, morningOf, shiftEnd } from './time.js';
 import { topicOfEvent } from './topics.js';
@@ -135,7 +135,7 @@ export function normalize(request: HandoverRequest, reading: ProseReading): Norm
     const lists = roomLists(entry.english, known);
     // A note about one room often mentions another ("guest still in 115"); it is about the first, or the first list.
     const rooms = topic === 'immigration' ? entry.rooms : lists[0] ?? entry.rooms.slice(0, 1);
-    const lying = (entry.status === 'resolved' && statesProblem(entry.english, topic)) || (entry.status === 'info' && ISSUES.has(topic) && !statesDone(entry.english, topic));
+    const lying = (entry.status === 'resolved' && statesProblem(entry.english, topic)) || (entry.status === 'info' && (ISSUES.has(topic) || statesHazard(entry.english)) && !statesDone(entry.english, topic));
     const ref = unique(entry.ref);
     seen.set(ref, entry.quote);
     entries.push({

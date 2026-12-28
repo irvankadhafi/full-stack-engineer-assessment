@@ -47,7 +47,7 @@ The model has no tools and cannot write to the manager in its own words: its not
 - Structured descriptions that are not in English get the topic "other" and may show as separate items instead of one thread.
 - An issue described in very different words on two nights can appear twice.
 - An entry logged during the day, between 07:00 and 23:00, counts towards the following night.
-- Readings vary a little. In four readings of the sample log by the deployed model, every open issue had the same state, priority and action. A background remark ("system was down") was an FYI item in three and listed under "Entries not shown" in one, and a routine check-in was split in two once. Translations also vary in wording. Verified readings are cached in memory, so a restart can change wording. Later nights are left out of the reading, so two mornings can be read separately.
+- Readings vary a little. In seven readings of the sample log, three by DeepSeek V4.1 Flash (the deployed model) and four by GPT 6.2 Sol, every open issue had the same state, priority and action on all three mornings. FYI items differed twice: a background remark ("system was down") was once listed under "Entries not shown", and a routine check-in was once split in two. Translations also vary in wording. Verified readings are cached in memory, so a restart can change wording. Later nights are left out of the reading, so two mornings can be read separately.
 
 ## Where AI helped most
 

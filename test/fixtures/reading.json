@@ -19,14 +19,14 @@
    "blockRef": "log-2026-05-28-02",
    "morning": "2026-05-28",
    "blockText": "Pretty quiet night overall. One late check-in around 1am, gentleman in 210, all fine, deposit taken.",
-   "quote": "One late check-in around 1am, gentleman in 210, all fine, deposit taken.",
+   "quote": "Pretty quiet night overall. One late check-in around 1am, gentleman in 210, all fine, deposit taken.",
    "topic": "check_in",
    "rooms": [
     "210"
    ],
    "guest": null,
    "status": "info",
-   "english": "One late check-in around 1am, gentleman in 210, all fine, deposit taken.",
+   "english": "Pretty quiet night overall. One late check-in around 1am, gentleman in 210, all fine, deposit taken.",
    "translated": false,
    "flags": []
   },
@@ -75,7 +75,7 @@
    ],
    "guest": null,
    "status": "resolved",
-   "english": "That no-show in 312 (last night's guaranteed booking) — I already charged him for one night according to the booking terms, and the matter is settled.",
+   "english": "312 that no-show (last night's guaranteed booking) — I have already charged him one night's fee according to the booking terms, this matter is settled.",
    "translated": true,
    "flags": []
   },
@@ -92,7 +92,8 @@
    "english": "Someone called down from one of the upper floor rooms around 3am complaining the wifi kept dropping. I couldn't catch which room it was and the line cut off, they said they'd come back down if it was still bad but they never did, so I assume it sorted itself out.",
    "translated": false,
    "flags": [
-    "The room is not identified."
+    "The room is not identified.",
+    "The person is not identified."
    ]
   },
   {
@@ -109,7 +110,9 @@
    "status": "open",
    "english": "309 — the guy with the deposit issue from Tuesday is still not settled, he came in very late and I didn't want to chase him at 2am. Still no deposit on file. Passing it on again.",
    "translated": false,
-   "flags": []
+   "flags": [
+    "The person is not identified."
+   ]
   },
   {
    "ref": "log-2026-05-28-09",
@@ -139,7 +142,7 @@
    ],
    "guest": null,
    "status": "open",
-   "english": "The guest in room 208 just came down and said the safe in his room won't open. His passport and some cash are locked inside, and he needs to check out first thing tomorrow morning to catch a flight. Resetting the code was tried and didn't work either. Maintenance or the safe company needs to come and open it as soon as possible, otherwise he won't be able to leave.",
+   "english": "The guest in room 208 just came down and said the room's safe won't open, his passport and some cash are locked inside, he is checking out early tomorrow morning to catch a flight. Tried resetting the code and that didn't work either, need to find maintenance or a safe company to open it as soon as possible, otherwise he can't leave.",
    "translated": true,
    "flags": []
   },

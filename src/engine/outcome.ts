@@ -37,11 +37,18 @@ export function statesDone(text: string, topic: Topic): boolean {
   return text.split(/[.;:!?,\n]|\s[-–—]\s|\b(?:but|however|though|except)\b/i).some((clause) => done.test(clause) && !NEGATED.test(clause));
 }
 
+const HAZARD = /(?<!\bno )\b(?:smoke|smok(?:y|ing)|fire|burning|gas|sparks?|hospital|collapsed|unconscious|threat\w*|weapon|knife|assault\w*|intruder)\b/i;
+
+/** Danger to people. Never background, whatever label it carries. */
+export function statesHazard(text: string): boolean {
+  return HAZARD.test(text);
+}
+
 export function isGuess(text: string): boolean {
   return GUESS.test(text);
 }
 
 /** The entry itself describes something unfinished. */
 export function statesProblem(text: string, topic: Topic): boolean {
-  return PROBLEM.test(text) && !NOT_DUE.test(text) && !statesDone(text, topic);
+  return (PROBLEM.test(text) || HAZARD.test(text)) && !NOT_DUE.test(text) && !statesDone(text, topic);
 }

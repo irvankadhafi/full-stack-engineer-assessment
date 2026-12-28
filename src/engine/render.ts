@@ -1,5 +1,6 @@
 import { UNVERIFIED_FLAG, type HandoverItem, type Priority, type State, type Topic } from '../types.js';
 import { timingOf, type Timing } from './dates.js';
+import { statesHazard } from './outcome.js';
 import type { Entry } from './records.js';
 import { roomKey } from './rooms.js';
 import { possibleOutcome, sameGuest, sharesRoom, type Thread } from './threads.js';
@@ -9,7 +10,7 @@ import { PROPERTY, TOPIC_LABEL } from './topics.js';
 /** Most urgent first; also the order of items inside one priority. */
 const ORDER: Topic[] = ['safe', 'medical', 'immigration', 'leak', 'deposit', 'checkout_request', 'occupancy', 'no_show', 'damage', 'booking_identity', 'aircon', 'service', 'guest_message', 'parcel', 'equipment', 'wifi', 'noise', 'keycard', 'other', 'check_in', 'walk_in'];
 const ALWAYS_ACT: ReadonlySet<Topic> = new Set<Topic>(['safe', 'immigration', 'leak', 'checkout_request', 'occupancy', 'no_show', 'damage']);
-const URGENT = /\b(?:urgent(?:ly)?|asap|first thing|immediately|emergency|fire|flood\w*|police|hospital|collapsed|unconscious|threat\w*|weapon|knife|assault\w*|intruder|gas|smoke|sparks?|alarm)\b/i;
+const URGENT = /\b(?:urgent(?:ly)?|asap|first thing|immediately|emergency|flood\w*|police|alarm)\b/i;
 const AMOUNT = /\b[A-Z]{3} ?\d[\d,]*(?:\.\d+)?|[$€£¥]\s?\d[\d,]*(?:\.\d+)?/g;
 const NEEDS_IDENTITY: ReadonlySet<Topic> = new Set<Topic>(['service', 'noise', 'medical', 'wifi', 'deposit', 'keycard', 'safe', 'checkout_request', 'booking_identity', 'no_show']);
 
@@ -50,12 +51,12 @@ function priorityOf(thread: Thread, timing: Timing): Priority {
   if (!thread.open) return 'fyi';
   const last = thread.entries.at(-1)!;
   // A guess that a smell of smoke came from outside does not make it less urgent.
-  if (thread.entries.every((e) => e.status === 'assumed_resolved')) return URGENT.test(last.says) ? 'act' : 'fyi';
+  if (thread.entries.every((e) => e.status === 'assumed_resolved')) return statesHazard(last.says) ? 'act' : 'fyi';
   if (last.hostile) return 'pending';
   // Nobody could read it, so nobody knows how urgent it is.
   if (last.flags.includes(UNVERIFIED_FLAG)) return 'act';
   if (ALWAYS_ACT.has(last.topic) || (timing.leaving && last.topic === 'deposit') || timing.dueToday) return 'act';
-  return URGENT.test(last.says) ? 'act' : 'pending';
+  return statesHazard(last.says) || URGENT.test(last.says) ? 'act' : 'pending';
 }
 
 function flagsFor(thread: Thread, evidence: readonly Entry[]): string[] {

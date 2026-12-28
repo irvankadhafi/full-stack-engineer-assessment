@@ -98,3 +98,12 @@ test('a guess does not lower the priority of a safety report', () => {
   const h = checked({ hotel, events: [smoke], proseText: '', morningDate: '2027-03-08' });
   assert.equal(h.items[0]?.priority, 'act');
 });
+
+for (const status of ['info', 'resolved', 'assumed_resolved'] as const) test(`a hazard in the log is raised even when the reader labelled it ${status}`, () => {
+  const text = 'Room 84 guest smelled smoke near the corridor, found nothing.';
+  const h = checked({ hotel, events: [], proseText: text, morningDate: '2027-03-08' }, {
+    entries: [{ ref: 'log-1', blockRef: 'log-1', morning: '2027-03-08', blockText: text, quote: text, topic: 'other', rooms: ['84'], guest: null, status, english: text, translated: false, flags: [] }],
+    ignored: [], warnings: [],
+  });
+  assert.equal(h.items[0]?.priority, 'act');
+});

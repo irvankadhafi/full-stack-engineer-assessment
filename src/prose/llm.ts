@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { GenerationError } from '../types.js';
@@ -18,6 +19,8 @@ export function createLlmClient(env: NodeJS.ProcessEnv = process.env): Complete 
   // shortcut: one counter per process, move it to shared storage when more than one instance runs.
   let recent: number[] = [];
   let running = 0;
+  // OpenCode asks clients for a stable session ID; other providers ignore the header.
+  const session = randomUUID();
 
   return async ({ system, user }) => {
     if (!baseUrl || !URL.canParse(baseUrl) || !apiKey || !model || !(timeoutMs > 0)) {
@@ -34,7 +37,7 @@ export function createLlmClient(env: NodeJS.ProcessEnv = process.env): Complete 
       const sent = temperature;
       const result = await send(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', ...(apiKey && { authorization: `Bearer ${apiKey}` }) },
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}`, 'user-agent': 'vouch-night-handover/0.1', 'x-opencode-session': session },
         body: JSON.stringify({ model, messages, temperature: sent, stream: false, response_format: { type: 'json_object' } }),
       }, timeoutMs).finally(() => { running--; });
       if ('content' in result) return { text: result.content, model };
