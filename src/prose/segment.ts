@@ -108,7 +108,7 @@ function resolve(date: Written, anchor: number): number | null {
 
 function readHeading(line: string, morningDate: string): { morning: string | null; warnings: string[] } {
   const written = findDates(line);
-  const heading = `Night heading "${line.replace(/^[\s#*]+|[\s*]+$/g, '')}"`;
+  const heading = `Night heading "${line.replace(/^[\s#*]+|(?<![\s*])[\s*]+$/g, '')}"`;
   const reference = Date.parse(morningDate);
   const dated = written.find((date) => date.year !== undefined);
   const anchor = (dated && resolve(dated, reference)) ?? reference;
@@ -139,7 +139,11 @@ function readHeading(line: string, morningDate: string): { morning: string | nul
   return { morning, warnings };
 }
 
+/** Longer lines are notes, whatever dates they mention. */
+const MAX_HEADING = 200;
+
 const isDateLine = (line: string) => {
+  if (line.length > MAX_HEADING) return false;
   const dates = findDates(line);
   if (dates.length === 0) return false;
   let rest = line;
@@ -179,7 +183,7 @@ export function segmentProse(text: string, morningDate: string): { blocks: Prose
     if (level || (afterBreak && !bullet && isDateLine(line))) {
       close();
       afterBreak = true;
-      const heading = readHeading(line, morningDate);
+      const heading = readHeading(line.slice(0, MAX_HEADING), morningDate);
       if (heading.morning) {
         if (datedLevel === 0) quoted = [];
         datedLevel = level ?? 1;
@@ -212,7 +216,7 @@ export function segmentProse(text: string, morningDate: string): { blocks: Prose
   }
   close();
   // With no dated heading there is no telling an introduction from a note, so the quoted lines are kept.
-  found.push(...quoted.map((lines) => ({ morning: null, ...lines })));
+  for (const lines of quoted) found.push({ morning: null, ...lines });
   found.sort((a, b) => a.start - b.start);
 
   const counts = new Map<string, number>();

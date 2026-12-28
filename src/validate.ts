@@ -38,7 +38,7 @@ function isTimestamp(value: string): boolean {
 }
 
 /** Far above any real feed; they bound the work and model cost of one request. */
-const MAX = { events: 2_000, prose: 60_000, text: 10_000, name: 200 };
+const MAX = { events: 1_000, prose: 50_000, text: 4_000, name: 100 };
 const name = z.string().min(1, 'must not be empty').max(MAX.name);
 
 const nullableString = z

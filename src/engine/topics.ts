@@ -2,7 +2,7 @@ import type { Topic } from '../types.js';
 
 /** First match wins, so specific subjects come before broad ones. */
 const PATTERNS: [Topic, RegExp][] = [
-  ['immigration', /\bimmigration\b.{0,60}\b(?:scan|submi|report|regist|passport)|passports?\b.{0,40}\b(?:scan|submi|report)|(?:scan|submi)\w*.{0,40}\bpassports?\b/i],
+  ['immigration', /\bimmigration\b.{0,60}\b(?:scan|submi|report|regist|passport)|passports?\b.{0,40}\b(?:scan|submi|report)|\b(?:re-?)?(?:scan|submi)\w*.{0,40}\bpassports?\b/i],
   ['no_show', /(?<!\b(?:vendor|technician|plumber|contractor|staff|engineer) )\bno[- ]?show\b/i],
   ['damage', /\bdamaged?\b|\bcracked\b|\bvandal/i],
   ['occupancy', /\bbed\b.{0,30}\bnot (?:been )?slept\b|\bappears? (?:empty|vacant|unoccupied)\b|\bskipper\b/i],

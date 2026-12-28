@@ -38,12 +38,22 @@ function countBy<T>(items: T[], key: (item: T) => string): Record<string, number
   return counts;
 }
 
+const MAX_BODY = 1024 * 1024;
+const MAX_BLOCKS = 200;
+
+/** Where it failed, without the message: that can quote the input. */
+function describe(error: unknown): { error: string; at: string[] } {
+  if (!(error instanceof Error)) return { error: typeof error, at: [] };
+  return { error: error.name, at: (error.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line)).slice(0, 5).map((line) => line.trim()) };
+}
+
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: deps.logger ?? true,
     genReqId: () => randomUUID(),
     requestIdHeader: false,
-    bodyLimit: 2 * 1024 * 1024,
+    bodyLimit: MAX_BODY,
+    requestTimeout: 30_000,
   });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -59,7 +69,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       request.log.warn({ requestId, code, statusCode: status, stage: 'request' }, 'handover.rejected');
       return reply.code(status).send({ error: { code, message: error.message, issues: [], requestId } });
     }
-    request.log.error({ requestId, code: error.code ?? 'INTERNAL_ERROR', stage: 'request', error: error.message }, 'handover.failed');
+    request.log.error({ requestId, code: error.code ?? 'INTERNAL_ERROR', stage: 'request', ...describe(error) }, 'handover.failed');
     return reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error', issues: [], requestId } });
   });
 
@@ -114,6 +124,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       stage = 'segment';
       const segmented = segmentProse(body.proseText, body.morningDate);
 
+      if (segmented.blocks.length > MAX_BLOCKS) {
+        throw new BadRequestError('Invalid request body', [{ path: 'proseText', message: `must not contain more than ${MAX_BLOCKS} entries` }]);
+      }
+
       stage = 'extract';
       // A later night must not reach the model, let alone fail this morning's handover.
       const blocks = segmented.blocks.filter((block) => block.morning === null || block.morning <= body!.morningDate);
@@ -163,7 +177,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         });
       }
       request.log.error(
-        { requestId, hotelId, morningDate, code: 'INTERNAL_ERROR', stage, error: error instanceof Error ? error.message : String(error) },
+        { requestId, hotelId, morningDate, code: 'INTERNAL_ERROR', stage, ...describe(error) },
         'handover.failed',
       );
       return reply.code(500).send({

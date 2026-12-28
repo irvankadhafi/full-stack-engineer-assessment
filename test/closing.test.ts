@@ -92,3 +92,9 @@ test('a guest who was moved is not named beside the room under repair', () => {
   const h = checked({ hotel, events: [event('08', 'Aircon broken. Guest moved to room 90.', { guest: 'Ann Lee' })], proseText: '', morningDate: '2027-03-08' });
   assert.doesNotMatch(h.items[0]!.title, /Ann Lee/);
 });
+
+test('a guess does not lower the priority of a safety report', () => {
+  const smoke = event('08', 'Smell of smoke in corridor, checked, probably from outside.', { status: 'resolved' });
+  const h = checked({ hotel, events: [smoke], proseText: '', morningDate: '2027-03-08' });
+  assert.equal(h.items[0]?.priority, 'act');
+});

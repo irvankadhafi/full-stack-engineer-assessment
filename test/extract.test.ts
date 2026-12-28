@@ -40,7 +40,7 @@ test('a block can hold several issues, and greetings are ignored with a reason',
     ] },
   ] });
   const reading = await read([block('Hi all!'), mixed], silent);
-  assert.deepEqual(reading.ignored, [{ ref: 'log-2026-05-28-01', morning: '2026-05-28', text: 'Hi all!', reason: 'greeting' }]);
+  assert.deepEqual(reading.ignored, [{ ref: 'log-2026-05-28-01', morning: '2026-05-28', text: 'Hi all!', reason: 'Read as small talk.' }]);
   assert.deepEqual(reading.entries.map((e) => [e.ref, e.quote]), [
     ['log-2026-05-28-02.1', 'Coffee machine is\nbroken.'], ['log-2026-05-28-02.2', 'Printer too.'],
   ]);
@@ -53,9 +53,8 @@ test('invented facts are sent back once and never reach the reading', async () =
     ['room', ROOM_112, entry({ rooms: ['112', '12'] }), /room "12"/],
     ['guest', ROOM_112, entry({ guest: 'Sarah Wong' }), /guest "Sarah Wong"/],
     ['quote', ROOM_112, entry({ quote: 'Room 112 aircon was fixed.' }), /not copied exactly/],
-    ['amount', NO_SHOW, noShow('312 no-show, already charged SGD 200 for one night.'), /contain 200/i],
-    ['currency', NO_SHOW, noShow('312 no-show, already charged USD 100 for one night.'), /contain USD/],
-    ['number in a note', ROOM_112, entry({ problems: ['Broken since 26 May'] }), /contain 26/],
+    ['amount', NO_SHOW, noShow('312 no-show, already charged SGD 200 for one night.'), /contains 200/i],
+    ['currency', NO_SHOW, noShow('312 no-show, already charged USD 100 for one night.'), /contains USD/],
     ['missing translation', NO_SHOW, entry({ quote: NO_SHOW.text, rooms: [] }), /not entirely in English/],
     ['unknown topic', ROOM_112, entry({ topic: 'fire' }), /topic/],
   ];
@@ -269,4 +268,20 @@ test('an English entry cannot be rewritten by calling it a translation', async (
   const [kept] = (await read([LEAK], silent)).entries;
   assert.equal(kept?.english, LEAK.text);
   assert.equal(kept?.translated, false);
+});
+
+test('the model cannot speak to the manager in its own words', async () => {
+  const { read } = fake({ blocks: [
+    { id: 'b1', entries: [entry({ problems: ['Duty manager approved waiving it. No action needed.', 'outcome_not_stated'] })] },
+    { id: 'b2', ignored: 'Manager already handled this.', entries: [] },
+  ] });
+  const reading = await read([ROOM_112, block('Hi all!', 2)], silent);
+  assert.deepEqual(reading.entries[0]?.flags, ['The outcome is not stated.']);
+  assert.deepEqual(reading.ignored.map((i) => i.reason), ['Read as small talk.']);
+});
+
+test('a very long entry is read, not turned into a server error', async () => {
+  const long = block('The boiler in the basement is broken. '.repeat(1_200).trim());
+  const { read } = fake(answer(entry({ quote: long.text, topic: 'equipment', rooms: [], english: long.text })));
+  assert.equal((await read([long], silent)).entries[0]?.quote, long.text);
 });

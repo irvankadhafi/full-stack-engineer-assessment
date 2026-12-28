@@ -5,34 +5,38 @@ import { GenerationError } from '../types.js';
 export type Complete = (prompt: { system: string; user: string }) => Promise<{ text: string; model: string }>;
 
 const RETRY_DELAY_MS = 500;
+const MAX_RUNNING = 4;
 const reply = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string().min(1) }) })).min(1) });
 
 /** Missing configuration only fails when the model is needed: a feed without prose works without one. */
 export function createLlmClient(env: NodeJS.ProcessEnv = process.env): Complete {
   const { LLM_BASE_URL: baseUrl, LLM_API_KEY: apiKey, LLM_MODEL: model } = env;
-  const timeoutMs = Number(env.LLM_TIMEOUT_MS || 60_000);
+  const timeoutMs = Number(env.LLM_TIMEOUT_MS || 45_000);
 
   const maxPerHour = Number(env.LLM_MAX_CALLS_PER_HOUR || 60);
   let temperature: number | undefined = 0;
   // shortcut: one counter per process, move it to shared storage when more than one instance runs.
   let recent: number[] = [];
+  let running = 0;
 
   return async ({ system, user }) => {
     if (!baseUrl || !URL.canParse(baseUrl) || !apiKey || !model || !(timeoutMs > 0)) {
       throw new GenerationError('llm_not_configured', 'Set LLM_BASE_URL, LLM_API_KEY and LLM_MODEL (and a positive LLM_TIMEOUT_MS) to read prose logs.');
     }
-    const hourAgo = Date.now() - 3_600_000;
-    recent = recent.filter((at) => at > hourAgo);
-    if (recent.length >= maxPerHour) throw new GenerationError('llm_budget_exhausted', 'The hourly limit on model calls is reached. Try again later.');
-    recent.push(Date.now());
     const messages = [{ role: 'system', content: system }, { role: 'user', content: user }];
     for (let attempt = 1; ; attempt++) {
+      const hourAgo = Date.now() - 3_600_000;
+      recent = recent.filter((at) => at > hourAgo);
+      if (recent.length >= maxPerHour) throw new GenerationError('llm_budget_exhausted', 'The hourly limit on model calls is reached. Try again later.');
+      if (running >= MAX_RUNNING) throw new GenerationError('llm_busy', 'Too many logs are being read right now. Try again in a minute.');
+      recent.push(Date.now());
+      running++;
       const sent = temperature;
       const result = await send(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(apiKey && { authorization: `Bearer ${apiKey}` }) },
         body: JSON.stringify({ model, messages, temperature: sent, stream: false, response_format: { type: 'json_object' } }),
-      }, timeoutMs);
+      }, timeoutMs).finally(() => { running--; });
       if ('content' in result) return { text: result.content, model };
       if (result.rejectsTemperature && sent !== undefined) {
         // Some models only accept their default temperature. Remembered, and not counted as the one retry.

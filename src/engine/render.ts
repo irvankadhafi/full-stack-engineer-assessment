@@ -49,7 +49,8 @@ function actionFor(thread: Thread, timing: Timing): string {
 function priorityOf(thread: Thread, timing: Timing): Priority {
   if (!thread.open) return 'fyi';
   const last = thread.entries.at(-1)!;
-  if (thread.entries.every((e) => e.status === 'assumed_resolved')) return 'fyi';
+  // A guess that a smell of smoke came from outside does not make it less urgent.
+  if (thread.entries.every((e) => e.status === 'assumed_resolved')) return URGENT.test(last.says) ? 'act' : 'fyi';
   if (last.hostile) return 'pending';
   // Nobody could read it, so nobody knows how urgent it is.
   if (last.flags.includes(UNVERIFIED_FLAG)) return 'act';

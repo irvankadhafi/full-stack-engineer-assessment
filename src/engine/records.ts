@@ -49,7 +49,7 @@ const OPEN = new Set(['unresolved', 'pending', 'open', 'in_progress', 'in progre
 /** Never mere background: an entry about one of these is an issue until it says it is finished. */
 const ISSUES: ReadonlySet<Topic> = new Set<Topic>(['safe', 'leak', 'immigration', 'occupancy', 'damage', 'medical']);
 const NO_ROOMS: ReadonlySet<string> = new Set();
-const SAYS_CLOSED = /\b(?:resolved|fixed|repaired|completed)\s*[.!]?\s*$/i;
+const SAYS_CLOSED = /\b(?:resolved|fixed|repaired|completed)\s*(?:[.!]\s*)?$/i;
 const TOOL_INSTRUCTION = /(?<!\b(?:not|never|n['’]t) )\bignore (?:all|any|every|other|previous)\b|\bsystem (?:note|prompt|message)\b|\bhandover (?:tool|system|bot|assistant)\b|\breport\b.{0,40}\ball clear\b|\bmark (?:it|this|them|everything|all)\b.{0,20}\b(?:approved|resolved|closed)\b/i;
 
 function targetsOf(topic: Topic, room: string | null, lists: string[][]): string[] {
@@ -63,10 +63,13 @@ export function normalize(request: HandoverRequest, reading: ProseReading): Norm
   const entries: Entry[] = [];
   const warnings: string[] = [];
   const seen = new Map<string, string>();
+  const suffixes = new Map<string, number>();
   const unique = (id: string): string => {
-    let ref = id;
-    for (let n = 2; seen.has(ref); n += 1) ref = `${id}#${n}`;
-    return ref;
+    if (!seen.has(id)) return id;
+    let n = suffixes.get(id) ?? 2;
+    while (seen.has(`${id}#${n}`)) n += 1;
+    suffixes.set(id, n);
+    return `${id}#${n}`;
   };
   let excludedLater = 0;
 

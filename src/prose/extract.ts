@@ -6,7 +6,19 @@ import type { Complete } from './llm.js';
 
 export type ProseReader = (blocks: ProseBlock[], log: Log) => Promise<ProseReading>;
 
-const CACHE_LIMIT = 200;
+const CACHE_LIMIT = 50;
+/** Proxies give up on a request after about 100 seconds, so a second call must start early enough to be useful. */
+const RETRY_WITHIN_MS = 45_000;
+
+/** The model picks a code; the manager reads our words. Free text here would let a log speak through the model. */
+const PROBLEMS = {
+  room_not_identified: 'The room is not identified.',
+  person_not_identified: 'The person is not identified.',
+  outcome_not_stated: 'The outcome is not stated.',
+  fault_not_described: 'What is wrong is not described.',
+  contradictory: 'The entry contradicts itself.',
+  unclear: 'The wording is unclear.',
+} as const;
 
 const SYSTEM_PROMPT = `You read free-text notes written by hotel night staff, in any language, and label what they say. You do not summarise, advise or decide.
 
@@ -27,20 +39,21 @@ Fields:
 - status: "open" = needs someone to act or is not finished; "resolved" = the writer states it was done; "assumed_resolved" = the writer only guesses or assumes it is fine, and nobody confirmed; "info" = nothing was wrong and nothing is needed. To decide: use open only when the text shows something unfinished, broken or handed over; a problem described without any outcome is open; a problem the writer says is fixed is resolved; an event that went normally is info, not resolved.
 - A remark explaining why or how the log itself was written is background: topic "other", status "info", unless the writer asks someone to act on it.
 - english: if the quote is entirely in English, repeat it and set translated to false. Otherwise a complete, literal English translation of the whole quote, with translated true. Add nothing and leave nothing out. Keep numbers, amounts and currencies as written; never add a currency the text does not give. Translate relative dates literally ("tomorrow", "last night") and never turn them into a calendar date.
-- problems: short English notes on information in this entry that is missing, contradictory or ambiguous, such as a room that was not identified. Only what the text itself shows. No advice. Usually empty.
+- problems: which of these apply to the entry, usually none: ${Object.keys(PROBLEMS).join(', ')}.
 
 Never use knowledge from one block in another. Never add a room, name, amount, cause or outcome that the block does not state.`;
 
-const roomNumber = z.string().trim().min(1).transform((room) => room.replace(/^(?:room|rm\.?|no\.?|#)\s*(?=\d)/i, ''));
+const roomNumber = z.string().trim().min(1).max(40).transform((room) => room.replace(/^(?:room|rm\.?|no\.?|#)\s*(?=\d)/i, ''));
 const entrySchema = z.object({
   quote: z.string().trim().min(1),
   topic: z.enum(TOPICS),
-  rooms: z.array(roomNumber),
-  guest: z.string().trim().min(1).nullable(),
+  rooms: z.array(roomNumber).max(50),
+  guest: z.string().trim().min(1).max(100).nullable(),
   status: z.enum(['open', 'resolved', 'assumed_resolved', 'info']),
   english: z.string().trim().min(1),
   translated: z.boolean(),
-  problems: z.array(z.string().trim().min(1).max(300)),
+  // An unknown code is dropped, not worth a second model call.
+  problems: z.array(z.string()).transform((codes) => codes.filter((code): code is keyof typeof PROBLEMS => Object.hasOwn(PROBLEMS, code))),
 });
 const replySchema = z.object({
   blocks: z.array(z.object({ id: z.string(), ignored: z.string().nullish(), entries: z.array(z.unknown()) })),
@@ -54,10 +67,15 @@ interface Verdict { drafts: Draft[]; ignored: string | null; problems: Problem[]
 
 /** Finds `phrase` whatever its line breaks, and returns the exact source text. */
 function locate(text: string, phrase: string, wholeWord: boolean): string | null {
+  if (!wholeWord && text.includes(phrase)) return phrase;
   const pattern = phrase.trim().split(/\s+/).map((word) => word.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('\\s+');
-  // ASCII edges only: Chinese and Thai write names and numbers without spaces around them.
-  const match = new RegExp(wholeWord ? `(?<![A-Za-z0-9])${pattern}(?![A-Za-z0-9])` : pattern, wholeWord ? 'iu' : 'u').exec(text);
-  return match?.[0] ?? null;
+  try {
+    // ASCII edges only: Chinese and Thai write names and numbers without spaces around them.
+    return new RegExp(wholeWord ? `(?<![A-Za-z0-9])${pattern}(?![A-Za-z0-9])` : pattern, wholeWord ? 'iu' : 'u').exec(text)?.[0] ?? null;
+  } catch {
+    // Too long for the regex engine. Its error message would carry the whole phrase.
+    return null;
+  }
 }
 
 const CJK_DIGITS = '零一二三四五六七八九';
@@ -89,10 +107,10 @@ function numbersIn(source: string): Set<string> {
   for (const [number] of text.matchAll(NUMBER)) {
     numbers.add(canonical(number));
     if (/^\d{1,3}(?:\.\d{3})+$/.test(number)) numbers.add(number.replaceAll('.', ''));
-  // "101,102" is two rooms; "1,000" is one amount.
+    // "101,102" is two rooms; "1,000" is one amount.
     if (!/^\d{1,2}(?:,\d{3})+/.test(number)) for (const part of number.split(',')) numbers.add(canonical(part));
   }
-  for (const [, number, scale] of text.matchAll(/(\d+(?:[.,]\d+)?)\s*(k|rb|ribu|jt|juta|พัน|หมื่น|百|千|万|萬)(?![a-z])/gi)) {
+  for (const [, number, scale] of text.matchAll(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(k|rb|ribu|jt|juta|พัน|หมื่น|百|千|万|萬)(?![a-z])/gi)) {
     numbers.add(String(Math.round(Number(number!.replace(',', '.')) * SCALES[scale!.toLowerCase()]!)));
   }
   for (const [run] of text.matchAll(/[零〇一二两兩三四五六七八九十百千万萬]+/g)) numbers.add(String(readCjkNumber(run)));
@@ -141,8 +159,8 @@ function verifyEntry(raw: unknown, block: ProseBlock): { draft: Draft; problems:
   if (!quote) fail('quote_not_in_block', `quote is not copied exactly from the block: ${JSON.stringify(entry.quote)}`);
   for (const room of new Set(entry.rooms)) if (!rooms.includes(room)) fail('room_not_in_block', `room ${JSON.stringify(room)} is not in the block`);
   if (entry.guest && !guest) fail('guest_not_in_block', `guest ${JSON.stringify(entry.guest)} is not in the block; copy the name as written or use null`);
-  const invented = unsupported([entry.translated ? entry.english : '', ...entry.problems].join('\n'), block.text);
-  if (invented.length > 0) fail('number_not_in_block', `english or problems contain ${invented.join(', ')}, which the block does not; keep numbers and currencies as written`);
+  const invented = entry.translated ? unsupported(entry.english, block.text) : [];
+  if (invented.length > 0) fail('number_not_in_block', `english contains ${invented.join(', ')}, which the block does not; keep numbers and currencies as written`);
   // English needs no translation, so a "translated" English quote can only be a rewrite; the quote itself is used.
   const translated = entry.translated && !looksEnglish(entry.quote);
   if (translated && NEGATION.test(entry.quote) && !ENGLISH_NEGATION.test(entry.english)) fail('negation_lost', 'the quote contains a negation that the english text does not express');
@@ -151,7 +169,7 @@ function verifyEntry(raw: unknown, block: ProseBlock): { draft: Draft; problems:
 
   if (!quote || problems.length > 0) return { draft: { ...verbatim(quote ?? block.text), rooms, guest }, problems };
   const { topic, status } = entry;
-  return { draft: { quote, topic, rooms, guest, status, english: translated ? entry.english : quote, translated, flags: entry.problems }, problems };
+  return { draft: { quote, topic, rooms, guest, status, english: translated ? entry.english : quote, translated, flags: [...new Set(entry.problems)].map((code) => PROBLEMS[code]) }, problems };
 }
 
 const verbatim = (quote: string): Draft =>
@@ -185,7 +203,7 @@ function verifyBlock(reply: Reply, id: string, block: ProseBlock): Verdict {
     return { drafts, ignored: null, problems: checked.flatMap(({ problems }) => problems) };
   }
   const ignored = answers.find((answer) => answer.ignored?.trim())?.ignored?.trim() ?? null;
-  if (ignored && !isSubstantive(block.text) && unsupported(ignored, block.text).length === 0) return { drafts: [], ignored, problems: [] };
+  if (ignored && !isSubstantive(block.text)) return { drafts: [], ignored: 'Read as small talk.', problems: [] };
   return {
     drafts: [verbatim(block.text)], ignored: null,
     problems: [{ code: 'block_not_answered', detail: 'no entries, and it is not small talk' }],
@@ -219,10 +237,11 @@ async function read(complete: Complete, blocks: ProseBlock[], log: Log): Promise
   const { model } = first;
   let { verdicts } = first;
   const failed = [...(verdicts ?? [])].filter(([, verdict]) => verdict.problems.length > 0);
-  if (!verdicts) {
+  const mayRetry = performance.now() - startedAt < RETRY_WITHIN_MS;
+  if (!verdicts && mayRetry) {
     log.warn({ model, reasons: 'unusable_reply' }, 'model reply was not usable, asking again');
     ({ verdicts } = await ask([...byId.keys()]));
-  } else if (failed.length > 0) {
+  } else if (failed.length > 0 && mayRetry) {
     log.warn({
       model, reasons: failed.map(([id, { problems }]) => ({ ref: byId.get(id)!.ref, codes: problems.map(({ code }) => code) })),
     }, 'prose reading failed verification, asking the model again');
@@ -230,7 +249,7 @@ async function read(complete: Complete, blocks: ProseBlock[], log: Log): Promise
     const retried = (await ask(Object.keys(rejected), rejected)).verdicts;
     for (const [id, before] of failed) {
       const after = retried?.get(id);
-      if (after && after.problems.length < before.problems.length) verdicts.set(id, after);
+      if (after && after.problems.length < before.problems.length) verdicts!.set(id, after);
     }
   }
   if (!verdicts) throw new GenerationError('llm_bad_output', 'The model did not return a usable reading of the prose log.');

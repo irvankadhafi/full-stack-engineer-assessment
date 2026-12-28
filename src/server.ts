@@ -13,6 +13,8 @@ const app = buildApp({
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'server.shutdown');
+  // A model call can outlast the grace period of the host; give up before being killed.
+  setTimeout(() => process.exit(1), 8_000).unref();
   try {
     await app.close();
     process.exit(0);
