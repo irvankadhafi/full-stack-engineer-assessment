@@ -14,7 +14,7 @@ cp .env.example .env      # set LLM_API_KEY
 npm run dev               # http://localhost:3000
 ```
 
-The model is used only to read `proseText`. Any OpenAI-compatible endpoint works. Without a key, requests that contain events only still work, and requests with prose fail with a 502.
+The model is used only to read `proseText`. Model calls are capped per hour (`LLM_MAX_CALLS_PER_HOUR`), because the endpoint is public. Any OpenAI-compatible endpoint works. Without a key, requests that contain events only still work, and requests with prose fail with a 502.
 
 ```sh
 npm run check             # types
@@ -36,7 +36,7 @@ curl -sS -X POST http://localhost:3000/handover -H 'content-type: application/js
 | Status | Meaning |
 |---|---|
 | 200 | A handover. Read `warnings` too: an empty feed gives a 200 with a warning, never an all-clear. |
-| 4xx | The request is invalid. `error.issues` lists each invalid field and its path. |
+| 4xx | The request is invalid, or larger than any real feed (1 MB, 1,000 events, 50,000 characters of log). `error.issues` lists each invalid field and its path. |
 | 502 | The handover could not be generated, for example because the model failed. There are no `items`. |
 
 Besides the required fields, each item has `title`, `action` and `flags`, and the response has `shift`, `coverage` (entries left out, and why) and `requestId`.

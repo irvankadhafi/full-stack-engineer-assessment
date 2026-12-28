@@ -11,7 +11,7 @@ I chose this because reconciliation has to give the same answer every time and h
 ### Skipped on purpose
 
 - **Storage and scheduling.** Each request carries its own history. A real rollout needs both.
-- **Authentication.** The endpoint is public so that it can be tried with `curl`. Request sizes are capped, and so is the number of model calls per hour.
+- **Authentication.** The endpoint is public so that it can be tried with `curl`. Request sizes are capped, and so are model calls per hour and at the same time. The caps are per process and shared by all callers, so one caller can use them up.
 - **A model for structured events.** Descriptions are matched by English patterns in `src/engine/topics.ts`.
 - **Visual design** beyond what makes the page readable on a phone.
 
@@ -37,7 +37,7 @@ Sometimes a later entry looks like the outcome but does not clearly refer to the
 
 `src/prose/extract.ts` checks each answer. The quote must exist in the log block. Every room and guest must appear in that block. Every number and currency in the translation must appear in the original, and a negation in the original must survive. English text is never replaced by a "translation". Every block must be answered, and text that names a room or a known kind of issue cannot be skipped as small talk or left out of the quotes. A failed check goes back to the model once with the reason. If it fails again, the manager sees the original text with a flag, and none of the model's wording. If the model is unavailable, the request fails with a 502.
 
-The model has no tools and no say over state or priority. Its "resolved" label is held to the same rule as a staff status: the text has to confirm it. The guest note that tells the tool to report "all clear" and add a credit is shown as a message to review.
+The model has no tools and cannot write to the manager in its own words: its notes are codes that map to fixed sentences. Its labels do influence state and priority, so a "resolved" label is held to the same rule as a staff status: the text has to confirm it. The guest note that tells the tool to report "all clear" and add a credit is shown as a message to review.
 
 ## Limits on unseen input
 
@@ -47,7 +47,7 @@ The model has no tools and no say over state or priority. Its "resolved" label i
 - Structured descriptions that are not in English get the topic "other" and may show as separate items instead of one thread.
 - An issue described in very different words on two nights can appear twice.
 - An entry logged during the day, between 07:00 and 23:00, counts towards the following night.
-- Labels were identical in repeated readings of the sample log by two different models (Claude Opus 5.6 and GPT 6.2 Sol), but the wording of a translation can vary. Verified readings are cached in memory, so a restart can change wording. Later nights are left out of the reading, so two mornings can be read separately.
+- Readings vary a little. In four readings of the sample log by the deployed model, every open issue had the same state, priority and action. A background remark ("system was down") was an FYI item in three and listed under "Entries not shown" in one, and a routine check-in was split in two once. Translations also vary in wording. Verified readings are cached in memory, so a restart can change wording. Later nights are left out of the reading, so two mornings can be read separately.
 
 ## Where AI helped most
 
