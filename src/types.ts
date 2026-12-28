@@ -111,8 +111,8 @@ export interface Handover {
     considered: number;
     /** Entries after the 07:00 cutoff, excluded from this handover. */
     excludedLater: number;
-    /** Considered entries that no item cites, with the reason. */
-    notShown: { ref: string; reason: string }[];
+    /** Considered entries that no item cites, with the reason. `text` is set for log lines the model judged to be small talk. */
+    notShown: { ref: string; reason: string; text?: string }[];
   };
 }
 

@@ -115,7 +115,7 @@ function render(h) {
   const nsList = $('notshown');
   nsList.replaceChildren();
   nsSec.hidden = h.coverage.notShown.length === 0;
-  for (const n of h.coverage.notShown) nsList.append(el('li', n.ref + ' — ' + n.reason));
+  for (const n of h.coverage.notShown) nsList.append(el('li', n.ref + ' — ' + n.reason + (n.text ? ' — "' + n.text + '"' : '')));
 }
 
 function renderItem(item, sources) {
@@ -165,6 +165,7 @@ function fmtAt(iso) {
 }
 
 async function boot() {
+  const mySeq = ++seq;
   retry = boot;
   $('error').hidden = true;
   setStatus('Loading sample data…');
@@ -174,9 +175,11 @@ async function boot() {
     if (!res.ok) throw new Error(String(res.status));
     sample = await res.json();
   } catch (e) {
+    if (mySeq !== seq) return;
     showError('Could not load the sample data (' + e.message + '). Retry, or paste a feed under "Use other data".', null, null);
     return;
   }
+  if (mySeq !== seq) return; // the user already submitted their own feed
   feed = { hotel: sample.hotel, events: sample.events, proseText: sample.proseText };
   setStatus('');
   const list = $('mornings');

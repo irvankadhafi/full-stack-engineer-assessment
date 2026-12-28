@@ -8,7 +8,7 @@ import { TOPIC_LABEL } from './topics.js';
 /** Most urgent first; also the order of items inside one priority. */
 const ORDER: Topic[] = ['safe', 'medical', 'immigration', 'leak', 'deposit', 'checkout_request', 'occupancy', 'no_show', 'damage', 'booking_identity', 'aircon', 'service', 'guest_message', 'parcel', 'equipment', 'wifi', 'noise', 'keycard', 'other', 'check_in', 'walk_in'];
 const ALWAYS_ACT: ReadonlySet<Topic> = new Set<Topic>(['safe', 'immigration', 'leak', 'checkout_request', 'occupancy', 'no_show', 'damage']);
-const URGENT = /\b(?:urgent(?:ly)?|asap|first thing|immediately|emergency|fire|flood\w*|police)\b/i;
+const URGENT = /\b(?:urgent(?:ly)?|asap|first thing|immediately|emergency|fire|flood\w*|police|gas|smoke|sparks?|alarm)\b/i;
 const AMOUNT = /\b[A-Z]{3} ?\d[\d,]*(?:\.\d+)?|[$€£¥]\s?\d[\d,]*(?:\.\d+)?/g;
 const NEEDS_IDENTITY: ReadonlySet<Topic> = new Set<Topic>(['service', 'noise', 'medical', 'wifi', 'deposit', 'keycard', 'safe', 'checkout_request', 'booking_identity', 'no_show']);
 
@@ -48,7 +48,7 @@ function actionFor(thread: Thread, timing: Timing): string {
 function priorityOf(thread: Thread, timing: Timing): Priority {
   if (!thread.open) return 'fyi';
   const last = thread.entries.at(-1)!;
-  if (last.status === 'assumed_resolved') return 'fyi';
+  if (thread.entries.every((e) => e.status === 'assumed_resolved')) return 'fyi';
   if (last.hostile) return 'pending';
   if (ALWAYS_ACT.has(last.topic) || (timing.leaving && last.topic === 'deposit') || timing.dueToday) return 'act';
   return URGENT.test(last.says) ? 'act' : 'pending';
@@ -58,7 +58,7 @@ function flagsFor(thread: Thread, evidence: readonly Entry[]): string[] {
   const { entries } = thread;
   const topic = entries[0]!.topic;
   // Only the newest entry's gaps matter: a later update supersedes what an earlier one left out.
-  const flags = [...entries.at(-1)!.flags];
+  const flags = [...entries.at(-1)!.flags, ...(thread.open ? thread.doubts : [])];
   if (entries.some((e) => e.hostile)) flags.push('Contains instructions aimed at the handover system. They were not followed, and the message is not an approval.');
   if (thread.open && NEEDS_IDENTITY.has(topic) && entries.every((e) => e.rooms.length === 0 && e.guest === null)) flags.push('No room or guest was recorded.');
   if (thread.open && entries.at(-1)!.status === 'assumed_resolved') flags.push('Assumed resolved by night staff; nobody confirmed it.');
@@ -69,17 +69,18 @@ function flagsFor(thread: Thread, evidence: readonly Entry[]): string[] {
   if (thread.open && entries.some((e) => /\bno (?:manager )?(?:approval|photos?|evidence)\b|\bcould ?n[o']t (?:be )?verif|\bunverified\b/i.test(e.says))) {
     flags.push('Not verified or approved in the log.');
   }
-  if (thread.open && thread.waiting.length > 0 && entries.some((e) => e.status === 'resolved')) flags.push(`No entry closes room ${thread.waiting.join(', ')}.`);
-  if (topic === 'occupancy' && evidence.length > 0) flags.push('Entries disagree: the system has the guest in-house, the night check suggests the room is empty.');
+  if (thread.open && thread.waiting.length < new Set(entries.flatMap((e) => e.targets.map(roomKey))).size) flags.push(`No entry closes room ${thread.waiting.join(', ')}.`);
+  if (topic === 'occupancy' && evidence.length > 0) flags.push('Entries disagree about whether the room is occupied.');
   return [...new Set(flags)];
 }
 
 function whereOf(thread: Thread): string {
   const { entries } = thread;
-  const guest = entries.findLast((e) => e.guest !== null)?.guest;
   const filed = entries.findLast((e) => e.room !== null)?.room;
   const rooms = thread.waiting.length > 0 ? thread.waiting
     : filed ? [filed] : [...new Map(entries.flatMap((e) => e.rooms).map((room) => [roomKey(room), room])).values()];
+  // Name a guest only beside the one room their own entry is about.
+  const guest = rooms.length > 1 ? null : entries.findLast((e) => e.guest !== null && (rooms.length === 0 || sharesRoom(e.rooms, rooms)))?.guest;
   const place = rooms.length === 0 ? '' : `Room${rooms.length > 1 ? 's' : ''} ${rooms.join(', ')}`;
   // The leak is near the room, not in it, when no entry is filed under a room.
   const near = !filed && rooms.length === 1 && entries.some((e) => /\bnear\b/i.test(e.says)) ? `Near ${place.toLowerCase()}` : place;
@@ -93,7 +94,7 @@ export function renderThread(thread: Thread, state: State, all: readonly Entry[]
   const timing = timingOf(thread, all, morning, timezone);
   if (topic === 'occupancy' && thread.open) {
     const guest = entries.find((e) => e.guest !== null)?.guest ?? null;
-    const checkIn = all.findLast((e) => e.topic === 'check_in' && e.sortAt <= last.sortAt && sharesRoom(e.rooms, last.rooms) && sameGuest(e.guest, guest));
+    const checkIn = all.findLast((e) => e.topic === 'check_in' && e.sortAt <= last.sortAt && e.sortAt > last.sortAt - 30 * 86_400_000 && sharesRoom(e.rooms, last.rooms) && sameGuest(e.guest, guest));
     if (checkIn && !timing.evidence.includes(checkIn)) timing.evidence.push(checkIn);
   }
 
@@ -106,7 +107,7 @@ export function renderThread(thread: Thread, state: State, all: readonly Entry[]
   const where = whereOf(thread);
   const action = thread.open ? actionFor(thread, timing) : null;
   const title = `${where ? `${where}: ` : ''}${action ?? TOPIC_LABEL[topic]}`;
-  const when = last.at === null ? `Night ending ${dayLabel(last.morning)}` : timeLabel(last.at, timezone);
+  const when = last.undated ? 'Undated log' : last.at === null ? `Night ending ${dayLabel(last.morning)}` : timeLabel(last.at, timezone);
   const said = last.hostile
     ? `${when}: the entry contains instructions to the handover system, which were not followed.`
     : `${when}${last.translated ? ' (translated)' : ''}: "${last.says.trim()}"`;

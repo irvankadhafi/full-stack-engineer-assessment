@@ -15,7 +15,7 @@ const PATTERNS: [Topic, RegExp][] = [
   ['keycard', /\bkey ?cards?\b/i],
   ['noise', /\bnois[ey]\w*/i],
   ['medical', /\bunwell\b|\bambulance\b|\bmedic\w*|\binjur\w*|\bfainted\b/i],
-  ['equipment', /\bmachine\b|\blift\b|\belevator\b|\btv\b|\btelevision\b|\bfridge\b|\bboiler\b|\bprinter\b|\bnot working\b|\bbroken\b/i],
+  ['equipment', /\bmachine\b|\balarm\b|\bdetector\b|\bheater\b|\blift\b|\belevator\b|\btv\b|\btelevision\b|\bfridge\b|\bboiler\b|\bprinter\b|\bworking\b|\bbroken\b/i],
   ['service', /\bbreakfast\b|\bkitchen\b|\bhousekeeping\b|\bangry\b|\bcomplain\w*/i],
 ];
 
@@ -43,7 +43,7 @@ export function topicOfEvent(type: string, description: string, closed: boolean)
 export const BROAD: ReadonlySet<Topic> = new Set<Topic>(['other', 'equipment', 'service', 'damage', 'guest_message', 'checkout_request']);
 
 /** About the property, so a change of guest does not start a new issue. */
-export const PROPERTY: ReadonlySet<Topic> = new Set<Topic>(['aircon', 'leak', 'safe', 'wifi', 'equipment', 'immigration', 'occupancy']);
+export const PROPERTY: ReadonlySet<Topic> = new Set<Topic>(['aircon', 'leak', 'safe', 'wifi', 'equipment', 'occupancy']);
 
 /** Each occurrence stands alone: a second one is a new issue, not the old one reopened. */
 export const EPISODIC: ReadonlySet<Topic> = new Set<Topic>(['noise', 'keycard', 'check_in', 'walk_in', 'parcel', 'medical', 'guest_message']);

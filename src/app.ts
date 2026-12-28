@@ -117,14 +117,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const segmented = segmentProse(body.proseText, body.morningDate);
 
       stage = 'extract';
-      const reading: ProseReading = segmented.blocks.length === 0
+      // A later night must not reach the model, let alone fail this morning's handover.
+      const blocks = segmented.blocks.filter((block) => block.morning === null || block.morning <= body!.morningDate);
+      const reading: ProseReading = blocks.length === 0
         ? { entries: [], ignored: [], warnings: [] }
-        : await deps.readProse(segmented.blocks, request.log as Log);
+        : await deps.readProse(blocks, request.log as Log);
 
       stage = 'build';
       const handover = deps.build(body, reading);
       const warnings = [...new Set([...handover.warnings, ...segmented.warnings])];
-      const response = { ...handover, warnings, requestId };
+      const coverage = { ...handover.coverage, excludedLater: handover.coverage.excludedLater + segmented.blocks.length - blocks.length };
+      const response = { ...handover, warnings, coverage, requestId };
 
       request.log.info(
         {

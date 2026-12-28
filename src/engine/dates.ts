@@ -28,17 +28,24 @@ function tomorrowOf(entry: Entry, timezone: string): string[] {
   return [entry.morning, addDays(entry.morning, 1)];
 }
 
+/** Departure date implied by "staying N nights"; the first night is the one the entry was logged on. */
+function stayEnd(entry: Entry): string {
+  return addDays(entry.morning, Number(STAY.exec(entry.says)?.[1] ?? 1) - 1);
+}
+
 export function timingOf(thread: Thread, all: readonly Entry[], morning: string, timezone: string): Timing {
   const timing: Timing = { flags: [], evidence: [], leaving: false, dueToday: false };
   const rooms = thread.entries.flatMap((e) => e.rooms);
   const guest = thread.entries.find((e) => e.guest !== null)?.guest ?? null;
 
-  const stay = all.find((e) => STAY.test(e.says) && sharesRoom(rooms, e.rooms) && e.room !== null && guest !== null && e.guest !== null && sameGuest(guest, e.guest));
+  const stay = all.findLast((e) => STAY.test(e.says) && e.topic !== 'guest_message' && e.room !== null && sharesRoom(rooms, e.rooms)
+    && guest !== null && e.guest !== null && sameGuest(guest, e.guest) && stayEnd(e) >= thread.entries[0]!.morning);
   const nights = stay ? Number(STAY.exec(stay.says)![1]) : 0;
-  const stayEnds = stay ? addDays(stay.morning, nights - 1) : null;
+  const stayEnds = stay ? stayEnd(stay) : null;
 
   let stated: string[] = [];
   for (const entry of thread.entries) {
+    if (entry.undated) continue;
     const sentence = entry.says.split(/(?<=[.!?])\s+/).find((s) => /\btomorrow\b/i.test(s));
     if (!sentence) continue;
     const days = tomorrowOf(entry, timezone);
@@ -62,7 +69,7 @@ export function timingOf(thread: Thread, all: readonly Entry[], morning: string,
     timing.flags.push(`The departure date written in the log (${stated.map(dayLabel).join(' or ')}) may have passed; no later entry says whether the guest left.`);
   }
 
-  const days = new Set(thread.entries.flatMap((e) => {
+  const days = new Set(thread.entries.filter((e) => !e.undated).flatMap((e) => {
     const from = e.at === null ? addDays(e.morning, -1) : localIso(e.at, timezone).slice(0, 10);
     return [...e.says.matchAll(SCHEDULED)].map((match) => nextWeekday(from, match[1]!));
   }));
